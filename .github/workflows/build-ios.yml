@@ -1,35 +1,36 @@
-name: Build Unsigned iOS IPA
+name: Build Native iOS IPA
 
 on:
-  workflow_dispatch: # Manual විදිහට button එකක් click කරලා run කරන්න
+  workflow_dispatch:
 
 jobs:
   build-ios:
-    runs-on: macos-15 # GitHub එකේ Mac machine එකක් පාවිච්චි කරයි
+    runs-on: macos-15
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: 'stable'
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Build iOS (No Codesign)
-        run: flutter build ios --release --no-codesign
+      - name: Build iOS App (No Codesign)
+        run: |
+          xcodebuild -project JHMusic.xcodeproj \
+            -scheme JHMusic \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            clean build
 
       - name: Create Unsigned IPA
         run: |
           mkdir -p Payload
-          cp -r build/ios/iphoneos/Runner.app Payload/
-          zip -r unsigned_app.ipa Payload
+          cp -r build/Build/Products/Release-iphoneos/JHMusic.app Payload/
+          zip -r JHMusic.ipa Payload
 
       - name: Upload IPA file
         uses: actions/upload-artifact@v4
         with:
-          name: iOS-Unsigned-IPA
-          path: unsigned_app.ipa
+          name: JHMusic-Unsigned-IPA
+          path: JHMusic.ipa
