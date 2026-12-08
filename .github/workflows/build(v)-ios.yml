@@ -11,6 +11,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # 1. ඇත්ත iPhone එකකට install කරන .ipa file එක හදන කොටස
       - name: Build Real Device IPA
         run: |
           xcodebuild -project JHMusic.xcodeproj \
@@ -27,21 +28,25 @@ jobs:
           cp -r "build_device/Build/Products/Release-iphoneos/JH Music.app" Payload/
           zip -r -y "$GITHUB_WORKSPACE/JHMusic-RealDevice.ipa" Payload
 
+      # 2. Appetize.io Online Simulator එකේ test කරන .zip file එක හදන කොටස
       - name: Build Simulator App for Appetize
         run: |
           xcodebuild -project JHMusic.xcodeproj \
             -scheme JHMusic \
-            -configuration Release \
+            -configuration Debug \
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
+            ARCHS=x86_64 \
+            ONLY_ACTIVE_ARCH=NO \
             -derivedDataPath build_sim \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             clean build
-          cd build_sim/Build/Products/Release-iphonesimulator
+          cd build_sim/Build/Products/Debug-iphonesimulator
           zip -r -y "$GITHUB_WORKSPACE/JHMusic-Simulator.zip" "JH Music.app"
 
+      # 3. Files දෙකම Download කරගන්න ලෑස්ති කරන කොටස
       - name: Upload Both Builds
         uses: actions/upload-artifact@v4
         with:
