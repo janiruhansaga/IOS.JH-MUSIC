@@ -54,19 +54,19 @@ jobs:
         env:
           BUILD_CONFIG: ${{ github.event.inputs.configuration || 'Release' }}
         run: |
-          APP_PATH="$PWD/build/DerivedData/Build/Products/${BUILD_CONFIG}-iphoneos/JH Music.app"
+          APP_PATH="$GITHUB_WORKSPACE/build/DerivedData/Build/Products/${BUILD_CONFIG}-iphoneos/JH Music.app"
           if [ ! -d "$APP_PATH" ]; then
             echo "Error: Could not find built .app at $APP_PATH"
-            find "$PWD/build/DerivedData/Build/Products" -maxdepth 3
+            find "$GITHUB_WORKSPACE/build/DerivedData/Build/Products" -maxdepth 3
             exit 1
           fi
 
-          mkdir -p "$PWD/build/ipa/Payload"
-          cp -R "$APP_PATH" "$PWD/build/ipa/Payload/"
-          cd "$PWD/build/ipa"
-          zip -r -9 "$PWD/build/JHMusic.ipa" Payload
+          mkdir -p "$GITHUB_WORKSPACE/build/ipa/Payload"
+          cp -R "$APP_PATH" "$GITHUB_WORKSPACE/build/ipa/Payload/"
+          cd "$GITHUB_WORKSPACE/build/ipa"
+          zip -r -9 "$GITHUB_WORKSPACE/build/JHMusic.ipa" Payload
 
-          ls -lh "$PWD/build/JHMusic.ipa"
+          ls -lh "$GITHUB_WORKSPACE/build/JHMusic.ipa"
 
       - name: Upload JHMusic.ipa Artifact
         uses: actions/upload-artifact@v4
