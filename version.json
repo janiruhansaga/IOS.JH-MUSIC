@@ -1,0 +1,7 @@
+{
+  "version": "1.0.0",
+  "build_number": 1,
+  "release_notes": "Initial production release of JH Music with Apple Liquid Glass UI, direct InnerTube live streaming, 5-band AVAudioEngine Equalizer, synced LRCLIB lyrics, offline downloads, and Bus & Train Destination Stop Alarm.",
+  "download_url": "https://github.com/jh-music-app/releases/latest",
+  "is_mandatory": false
+}
