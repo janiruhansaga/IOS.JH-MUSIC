@@ -1,0 +1,83 @@
+name: Build iOS IPA (JH Music)
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: 'Build configuration (Release or Debug)'
+        required: false
+        default: 'Release'
+        type: choice
+        options:
+          - Release
+          - Debug
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    name: Build JHMusic.ipa
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select latest Xcode
+        run: |
+          echo "Available Xcode installations:"
+          ls -d /Applications/Xcode*.app || true
+          xcodebuild -version
+
+      - name: Build iOS App Bundle (Unsigned)
+        env:
+          BUILD_CONFIG: ${{ github.event.inputs.configuration || 'Release' }}
+        run: |
+          set -o pipefail
+          xcodebuild clean build \
+            -project "JHMusic.xcodeproj" \
+            -scheme "JHMusic" \
+            -configuration "$BUILD_CONFIG" \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath "$PWD/build/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM=""
+
+      - name: Package .ipa (Payload -> JHMusic.ipa)
+        env:
+          BUILD_CONFIG: ${{ github.event.inputs.configuration || 'Release' }}
+        run: |
+          APP_PATH="$PWD/build/DerivedData/Build/Products/${BUILD_CONFIG}-iphoneos/JH Music.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Error: Could not find built .app at $APP_PATH"
+            find "$PWD/build/DerivedData/Build/Products" -maxdepth 3
+            exit 1
+          fi
+
+          mkdir -p "$PWD/build/ipa/Payload"
+          cp -R "$APP_PATH" "$PWD/build/ipa/Payload/"
+          cd "$PWD/build/ipa"
+          zip -r -9 "$PWD/build/JHMusic.ipa" Payload
+
+          ls -lh "$PWD/build/JHMusic.ipa"
+
+      - name: Upload JHMusic.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JHMusic-iOS-IPA
+          path: build/JHMusic.ipa
+          retention-days: 30
+
+      - name: Attach IPA to GitHub Release (on v* tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/JHMusic.ipa
+          generate_release_notes: true

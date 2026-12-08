@@ -1,0 +1,19 @@
+# Xcode & Swift
+build/
+DerivedData/
+*.ipa
+*.xcarchive
+*.dSYM.zip
+*.dSYM
+*.xcuserstate
+xcuserdata/
+project.xcworkspace/xcuserdata/
+.swiftpm/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Optional local secrets (do not commit Firebase private keys if repo is public)
+# GoogleService-Info.plist
