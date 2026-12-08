@@ -89,7 +89,7 @@ extension View {
     @MainActor
     func jhSurface(
         cornerRadius: CGFloat = 20,
-        style: UIThemeStyle = AppState.shared.uiThemeStyle,
+        style: UIThemeStyle = .liquidGlass,
         padding: CGFloat? = nil
     ) -> some View {
         modifier(LiquidGlassCardModifier(cornerRadius: cornerRadius, style: style, padding: padding))
