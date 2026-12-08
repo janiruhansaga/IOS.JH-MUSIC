@@ -5,7 +5,7 @@ on:
 
 jobs:
   build-ios:
-    runs-on: macos-latest # GitHub එකේ Mac machine එකක් පාවිච්චි කරයි
+    runs-on: macos-14 # GitHub එකේ Mac machine එකක් පාවිච්චි කරයි
 
     steps:
       - name: Checkout code
