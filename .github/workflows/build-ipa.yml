@@ -78,11 +78,45 @@ jobs:
 
           ls -lh "$GITHUB_WORKSPACE/build/JHMusic.ipa"
 
-      - name: Upload JHMusic.ipa Artifact
+      - name: Upload JHMusic.ipa Artifact (Real iPhone / ESign)
         uses: actions/upload-artifact@v4
         with:
           name: JHMusic-iOS-IPA
           path: build/JHMusic.ipa
+          retention-days: 30
+
+      - name: Build iOS Simulator App (for Appetize.io)
+        run: |
+          set -o pipefail
+          xcodebuild clean build \
+            -project "JHMusic.xcodeproj" \
+            -scheme "JHMusic" \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination "generic/platform=iOS Simulator" \
+            ARCHS=x86_64 \
+            ONLY_ACTIVE_ARCH=NO \
+            -derivedDataPath "$GITHUB_WORKSPACE/build/DerivedDataSim" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM=""
+
+          SIM_APP="$GITHUB_WORKSPACE/build/DerivedDataSim/Build/Products/Debug-iphonesimulator/JHMusic.app"
+          if [ ! -d "$SIM_APP" ]; then
+            echo "Error: Could not find Simulator .app at $SIM_APP"
+            exit 1
+          fi
+
+          cd "$GITHUB_WORKSPACE/build/DerivedDataSim/Build/Products/Debug-iphonesimulator"
+          zip -r -y -9 "$GITHUB_WORKSPACE/build/JHMusic-Simulator.zip" "JHMusic.app"
+          ls -lh "$GITHUB_WORKSPACE/build/JHMusic-Simulator.zip"
+
+      - name: Upload Appetize Simulator Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JHMusic-Appetize-Simulator
+          path: build/JHMusic-Simulator.zip
           retention-days: 30
 
       - name: Attach IPA to GitHub Release (on v* tags)

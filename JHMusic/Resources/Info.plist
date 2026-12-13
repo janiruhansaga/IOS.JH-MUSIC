@@ -35,10 +35,6 @@
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<key>UIRequiredDeviceCapabilities</key>
-	<array>
-		<string>arm64</string>
-	</array>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>JH Music uses your location in the background for the Bus &amp; Train Stop Alarm so it can pause your music and announce your stop even while your phone is locked.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
