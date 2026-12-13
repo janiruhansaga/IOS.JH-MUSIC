@@ -80,7 +80,6 @@ final class CommuteAlarmService {
         locationManager.delegate = delegateProxy
         locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         locationManager.distanceFilter = 5
-        locationManager.pausesLocationUpdatesAutomatically = false
         authorizationStatus = locationManager.authorizationStatus
     }
 
@@ -125,6 +124,7 @@ final class CommuteAlarmService {
         isTracking = true
 
         // Enable background location updates (supported by UIBackgroundModes: location in Info.plist)
+        locationManager.pausesLocationUpdatesAutomatically = false
         locationManager.allowsBackgroundLocationUpdates = true
         locationManager.showsBackgroundLocationIndicator = true
         locationManager.startUpdatingLocation()

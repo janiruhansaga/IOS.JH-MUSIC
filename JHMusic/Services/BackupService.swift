@@ -29,11 +29,10 @@ final class BackupService {
     var statusMessage: String?
     var shouldPromptReinstallRestore: Bool = false
 
+    private var cachedUbiquityDirectory: URL? = nil
+
     private var backupFileURL: URL {
-        // Uses iCloud Drive container if available, falling back seamlessly to app Documents/Backups
-        if let ubiq = FileManager.default.url(forUbiquityContainerIdentifier: nil)?
-            .appendingPathComponent("Documents", isDirectory: true) {
-            try? FileManager.default.createDirectory(at: ubiq, withIntermediateDirectories: true)
+        if let ubiq = cachedUbiquityDirectory {
             return ubiq.appendingPathComponent("jhmusic_library_backup.jhbackup")
         }
         let localDir = FilePaths.documentsDirectory.appendingPathComponent("Backups", isDirectory: true)
@@ -50,9 +49,19 @@ final class BackupService {
            let decoded = try? JSONDecoder().decode(BackupSettings.self, from: data) {
             settings = decoded
         }
-        settings.providerName = FileManager.default.url(forUbiquityContainerIdentifier: nil) != nil
-            ? "iCloud Drive"
-            : "Local Encrypted Vault / Google Drive"
+        settings.providerName = "On-Device Vault / iCloud"
+
+        // Probe iCloud ubiquity container off the main thread (never block UI launch)
+        Task.detached(priority: .utility) { [weak self] in
+            if let ubiq = FileManager.default.url(forUbiquityContainerIdentifier: nil)?
+                .appendingPathComponent("Documents", isDirectory: true) {
+                try? FileManager.default.createDirectory(at: ubiq, withIntermediateDirectories: true)
+                await MainActor.run {
+                    self?.cachedUbiquityDirectory = ubiq
+                    self?.settings.providerName = "iCloud Drive"
+                }
+            }
+        }
     }
 
     private func saveSettings() {

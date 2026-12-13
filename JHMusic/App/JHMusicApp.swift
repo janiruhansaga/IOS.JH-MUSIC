@@ -22,8 +22,6 @@ struct JHMusicApp: App {
 
     init() {
         UNUserNotificationCenter.current().delegate = notificationDelegate
-        CrashDiagnosticsService.shared.installHandlers()
-        _ = ShakeDetectorService.shared
 
         let schema = Schema([
             FavoriteTrackEntity.self,
@@ -36,34 +34,35 @@ struct JHMusicApp: App {
             RecentStopEntity.self,
             ListeningStatEntity.self
         ])
-        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
-        do {
-            self.modelContainer = try ModelContainer(for: schema, configurations: [config])
-        } catch {
-            fatalError("Failed to initialize SwiftData ModelContainer: \(error)")
+
+        // Use a dedicated v2 store name + resilient recovery so upgrading over v1.0 NEVER crashes on launch.
+        self.modelContainer = Self.makeResilientModelContainer(schema: schema)
+    }
+
+    private static func makeResilientModelContainer(schema: Schema) -> ModelContainer {
+        let persistentConfig = ModelConfiguration(
+            "JHMusic_v2",
+            schema: schema,
+            isStoredInMemoryOnly: false
+        )
+        if let container = try? ModelContainer(for: schema, configurations: [persistentConfig]) {
+            return container
         }
 
-        let container = self.modelContainer
-
-        // Track start -> record local Play History & JH Wrapped play count
-        AudioPlayerEngine.shared.onTrackStarted = { track in
-            Task { @MainActor in
-                LibraryRepository.recordPlayHistory(track: track, in: container.mainContext)
-                LibraryRepository.incrementPlayCount(track: track, in: container.mainContext)
-            }
+        // If the existing store is corrupted or incompatible, remove store files and recreate cleanly.
+        let storeURL = persistentConfig.url
+        let fm = FileManager.default
+        for suffix in ["", "-shm", "-wal"] {
+            let candidate = URL(fileURLWithPath: storeURL.path + suffix)
+            try? fm.removeItem(at: candidate)
+        }
+        if let recreated = try? ModelContainer(for: schema, configurations: [persistentConfig]) {
+            return recreated
         }
 
-        // Real listening time ticks -> JH Wrapped analytics
-        AudioPlayerEngine.shared.onListeningSecondsLogged = { track, seconds in
-            Task { @MainActor in
-                LibraryRepository.recordListeningSeconds(track: track, seconds: seconds, in: container.mainContext)
-            }
-        }
-
-        // Commute stop alarm arrival -> pause playback
-        CommuteAlarmService.shared.onArrivalPauseMusic = {
-            AudioPlayerEngine.shared.pause()
-        }
+        // Final guaranteed fallback: in-memory SwiftData container so the app NEVER crashes on launch.
+        let memoryConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        return try! ModelContainer(for: schema, configurations: [memoryConfig])
     }
 
     var body: some Scene {
@@ -80,7 +79,6 @@ struct JHMusicApp: App {
             .animation(.easeInOut(duration: 0.35), value: auth.hasCompletedOnboarding)
             .preferredColorScheme(.dark)
             .onOpenURL { url in
-                // Open shared Google Maps / Apple Maps links or jhmusic://stop?... directly in Commute Stop Alarm
                 let str = url.absoluteString
                 if str.contains("maps") || str.contains("goo.gl") || url.scheme == "jhmusic" {
                     appState.pendingExternalMapsURL = str
@@ -88,6 +86,26 @@ struct JHMusicApp: App {
                 }
             }
             .task {
+                // Wire background services safely after UI is live
+                CrashDiagnosticsService.shared.installHandlers()
+                _ = ShakeDetectorService.shared
+
+                let container = modelContainer
+                AudioPlayerEngine.shared.onTrackStarted = { track in
+                    Task { @MainActor in
+                        LibraryRepository.recordPlayHistory(track: track, in: container.mainContext)
+                        LibraryRepository.incrementPlayCount(track: track, in: container.mainContext)
+                    }
+                }
+                AudioPlayerEngine.shared.onListeningSecondsLogged = { track, seconds in
+                    Task { @MainActor in
+                        LibraryRepository.recordListeningSeconds(track: track, seconds: seconds, in: container.mainContext)
+                    }
+                }
+                CommuteAlarmService.shared.onArrivalPauseMusic = {
+                    AudioPlayerEngine.shared.pause()
+                }
+
                 await updater.checkForUpdates(isManual: false)
                 if auth.isSignedIn {
                     await CloudSyncService.shared.syncNow(modelContext: modelContainer.mainContext)

@@ -65,11 +65,6 @@ final class DualEarbudEngine {
         engine.attach(leftMixer)
         engine.attach(rightMixer)
 
-        engine.connect(leftPlayer, to: leftMixer, format: nil)
-        engine.connect(rightPlayer, to: rightMixer, format: nil)
-        engine.connect(leftMixer, to: engine.mainMixerNode, format: nil)
-        engine.connect(rightMixer, to: engine.mainMixerNode, format: nil)
-
         applyPanning()
         isConfigured = true
     }
@@ -134,12 +129,16 @@ final class DualEarbudEngine {
                     self.leftPlayer.stop()
                     self.leftFile = audioFile
                     self.engine.disconnectNodeOutput(self.leftPlayer)
+                    self.engine.disconnectNodeOutput(self.leftMixer)
                     self.engine.connect(self.leftPlayer, to: self.leftMixer, format: audioFile.processingFormat)
+                    self.engine.connect(self.leftMixer, to: self.engine.mainMixerNode, format: audioFile.processingFormat)
                 } else {
                     self.rightPlayer.stop()
                     self.rightFile = audioFile
                     self.engine.disconnectNodeOutput(self.rightPlayer)
+                    self.engine.disconnectNodeOutput(self.rightMixer)
                     self.engine.connect(self.rightPlayer, to: self.rightMixer, format: audioFile.processingFormat)
+                    self.engine.connect(self.rightMixer, to: self.engine.mainMixerNode, format: audioFile.processingFormat)
                 }
 
                 self.applyPanning()

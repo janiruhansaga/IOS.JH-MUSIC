@@ -44,10 +44,6 @@ final class CrashDiagnosticsService {
 
     func installHandlers() {
         NSSetUncaughtExceptionHandler(jhUncaughtExceptionHandler)
-        let signals: [Int32] = [SIGABRT, SIGSEGV, SIGBUS, SIGILL]
-        for sig in signals {
-            signal(sig, jhSignalHandler)
-        }
     }
 
     func loadLastCrash() {

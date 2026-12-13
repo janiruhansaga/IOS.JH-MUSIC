@@ -109,7 +109,6 @@ final class AudioPlayerEngine {
 
     private init() {
         loadPersistedSettings()
-        configureAudioSession()
         configureAudioEngineGraph()
         setupRemoteCommands()
         observeAudioSessionNotifications()
@@ -190,7 +189,8 @@ final class AudioPlayerEngine {
         shadowBand.gain = 0
         shadowBand.bypass = true
 
-        connectEngineNodes(format: nil)
+        // Nodes are connected with the exact AVAudioFile.processingFormat when playViaAudioEngine starts
+        // (avoids AVAudioEngine nil-format connection issues on launch on real iOS hardware).
         isEngineConfigured = true
         applyDSPSettings()
     }
