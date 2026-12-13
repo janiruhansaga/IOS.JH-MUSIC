@@ -91,8 +91,8 @@ final class DualEarbudEngine {
     }
 
     private func applyPanning() {
-        leftMixer.pan = channelsSwapped ? 1.0 : -1.0
-        rightMixer.pan = channelsSwapped ? -1.0 : 1.0
+        leftPlayer.pan = channelsSwapped ? 1.0 : -1.0
+        rightPlayer.pan = channelsSwapped ? -1.0 : 1.0
         leftMixer.outputVolume = deckLeft.volume
         rightMixer.outputVolume = deckRight.volume
     }

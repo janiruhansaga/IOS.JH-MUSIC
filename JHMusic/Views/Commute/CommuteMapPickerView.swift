@@ -49,8 +49,8 @@ struct CommuteMapPickerView: View {
                         }
                     }
                     MapCircle(center: pinCoordinate, radius: alertRadiusMeters)
-                        .foregroundStyle(Color.green.opacity(0.18))
                         .stroke(Color.green.opacity(0.8), lineWidth: 2)
+                        .foregroundStyle(Color.green.opacity(0.18))
                 }
                 .mapStyle(.standard(elevation: .realistic))
                 .onMapCameraChange(frequency: .onEnd) { context in

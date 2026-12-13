@@ -287,16 +287,17 @@ final class AudioPlayerEngine {
                 }
                 let avg = energy / Float(max(1, end - start))
                 // Shape curve so visual spectrum looks lively and balanced
-                let shaped = min(1.0, pow(avg * 3.8, 0.72))
+                let shaped = min(Float(1.0), powf(avg * 3.8, 0.72))
                 bands[b] = max(0.06, shaped)
                 if b < 4 { bassSum += shaped }
             }
-            let beat = min(1.0, bassSum / 4.0)
+            let beat = min(Float(1.0), bassSum / 4.0)
+            let snapshotBands = bands
 
             Task { @MainActor [weak self] in
                 guard let self, self.isUsingEQEngine, self.isPlaying else { return }
                 for i in 0..<16 {
-                    self.spectrumBands[i] = self.spectrumBands[i] * 0.55 + bands[i] * 0.45
+                    self.spectrumBands[i] = self.spectrumBands[i] * 0.55 + snapshotBands[i] * 0.45
                 }
                 self.beatEnergy = self.beatEnergy * 0.6 + beat * 0.4
             }

@@ -1,6 +1,30 @@
 import Foundation
 import UIKit
 
+private func jhUncaughtExceptionHandler(_ exception: NSException) {
+    let report = """
+    === JH Music Crash Diagnostic ===
+    Date: \(ISO8601DateFormatter().string(from: Date()))
+    Name: \(exception.name.rawValue)
+    Reason: \(exception.reason ?? "Unknown")
+    Stack:
+    \(exception.callStackSymbols.joined(separator: "\n"))
+    """
+    try? report.write(to: CrashDiagnosticsService.crashLogURL, atomically: true, encoding: .utf8)
+}
+
+private func jhSignalHandler(_ caught: Int32) {
+    let report = """
+    === JH Music Signal Crash ===
+    Date: \(ISO8601DateFormatter().string(from: Date()))
+    Signal: \(caught)
+    Stack:
+    \(Thread.callStackSymbols.joined(separator: "\n"))
+    """
+    try? report.write(to: CrashDiagnosticsService.crashLogURL, atomically: true, encoding: .utf8)
+    exit(caught)
+}
+
 /// Captures local uncaught exceptions & fatal signals to `Documents/last_crash.txt` for Settings Crash Diagnostics.
 @MainActor
 @Observable
@@ -19,31 +43,10 @@ final class CrashDiagnosticsService {
     }
 
     func installHandlers() {
-        NSSetUncaughtExceptionHandler { exception in
-            let report = """
-            === JH Music Crash Diagnostic ===
-            Date: \(ISO8601DateFormatter().string(from: Date()))
-            Name: \(exception.name.rawValue)
-            Reason: \(exception.reason ?? "Unknown")
-            Stack:
-            \(exception.callStackSymbols.joined(separator: "\n"))
-            """
-            try? report.write(to: CrashDiagnosticsService.crashLogURL, atomically: true, encoding: .utf8)
-        }
-
+        NSSetUncaughtExceptionHandler(jhUncaughtExceptionHandler)
         let signals: [Int32] = [SIGABRT, SIGSEGV, SIGBUS, SIGILL]
         for sig in signals {
-            signal(sig) { caught in
-                let report = """
-                === JH Music Signal Crash ===
-                Date: \(ISO8601DateFormatter().string(from: Date()))
-                Signal: \(caught)
-                Stack:
-                \(Thread.callStackSymbols.joined(separator: "\n"))
-                """
-                try? report.write(to: CrashDiagnosticsService.crashLogURL, atomically: true, encoding: .utf8)
-                exit(caught)
-            }
+            signal(sig, jhSignalHandler)
         }
     }
 
