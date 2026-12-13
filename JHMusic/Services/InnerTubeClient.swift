@@ -417,6 +417,16 @@ final class InnerTubeClient: Sendable {
         guard !trimmed.isEmpty else { return SearchResultsBundle() }
 
         switch filter {
+        case .all:
+            async let songsBundle = search(query: trimmed, filter: .songs)
+            async let artistsList = searchYTMusicArtists(query: trimmed)
+            async let albumsList = searchYTMusicAlbums(query: trimmed)
+            return SearchResultsBundle(
+                tracks: await songsBundle.tracks,
+                albums: await albumsList,
+                artists: await artistsList
+            )
+
         case .songs:
             // Merge YT Music Songs catalog with fresh this-week YouTube uploads
             // so brand-new songs released hours ago always show up.
@@ -608,6 +618,38 @@ final class InnerTubeClient: Sendable {
         } catch {
             return (nil, [])
         }
+    }
+
+    struct ArtistProfileResult: Sendable {
+        let name: String
+        let artworkURL: URL?
+        let topSongs: [Track]
+        let latestReleases: [Track]
+        let allSongs: [Track]
+    }
+
+    func fetchArtistProfile(name: String, browseId: String?) async -> ArtistProfileResult {
+        async let browseTask: [Track] = {
+            if let bid = browseId, !bid.isEmpty {
+                return await self.fetchBrowseTracks(browseId: bid).tracks
+            }
+            return []
+        }()
+        async let topSearch = searchYTMusicTracks(query: name, params: "EgWKAQIIAWoKEAkQBRAKEAMQBA==")
+        async let latestSearch = searchYouTubeDrops(query: "\(name) official audio OR song", params: "CAI=", regionOverride: nil, limit: 15)
+
+        let (browsed, top, latest) = await (browseTask, topSearch, latestSearch)
+        let mergedTop = deduplicateTracks(browsed + top)
+        let mergedAll = deduplicateTracks(mergedTop + latest)
+        let art = mergedTop.first?.highResArtworkURL ?? mergedAll.first?.highResArtworkURL
+
+        return ArtistProfileResult(
+            name: name,
+            artworkURL: art,
+            topSongs: Array(mergedTop.prefix(12)),
+            latestReleases: Array(latest.prefix(12)),
+            allSongs: mergedAll
+        )
     }
 
     /// Fetches all full songs from a YouTube / YouTube Music playlist ID, following continuation tokens.

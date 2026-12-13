@@ -139,11 +139,12 @@ enum MoodChip: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum SearchFilter: String, CaseIterable, Identifiable, Sendable {
+    case all = "All"
     case songs = "Songs"
     case latest = "Latest"
-    case videos = "Videos"
-    case albums = "Albums"
+    case videos = "Videos/Audio"
     case artists = "Artists"
+    case albums = "Albums"
 
     var id: String { rawValue }
 }

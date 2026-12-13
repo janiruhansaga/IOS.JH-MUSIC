@@ -16,11 +16,14 @@ struct JHMusicApp: App {
     private let notificationDelegate = AppNotificationDelegate()
     private let auth = AuthService.shared
     private let updater = UpdateCheckerService.shared
+    private let appState = AppState.shared
 
     let modelContainer: ModelContainer
 
     init() {
         UNUserNotificationCenter.current().delegate = notificationDelegate
+        CrashDiagnosticsService.shared.installHandlers()
+        _ = ShakeDetectorService.shared
 
         let schema = Schema([
             FavoriteTrackEntity.self,
@@ -30,7 +33,8 @@ struct JHMusicApp: App {
             PlaylistEntity.self,
             PlaylistTrackEntry.self,
             SearchHistoryEntity.self,
-            RecentStopEntity.self
+            RecentStopEntity.self,
+            ListeningStatEntity.self
         ])
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
         do {
@@ -39,15 +43,24 @@ struct JHMusicApp: App {
             fatalError("Failed to initialize SwiftData ModelContainer: \(error)")
         }
 
-        // Wire audio engine track start -> record local Play History
         let container = self.modelContainer
+
+        // Track start -> record local Play History & JH Wrapped play count
         AudioPlayerEngine.shared.onTrackStarted = { track in
             Task { @MainActor in
                 LibraryRepository.recordPlayHistory(track: track, in: container.mainContext)
+                LibraryRepository.incrementPlayCount(track: track, in: container.mainContext)
             }
         }
 
-        // Wire commute alarm arrival -> automatically pause playback
+        // Real listening time ticks -> JH Wrapped analytics
+        AudioPlayerEngine.shared.onListeningSecondsLogged = { track, seconds in
+            Task { @MainActor in
+                LibraryRepository.recordListeningSeconds(track: track, seconds: seconds, in: container.mainContext)
+            }
+        }
+
+        // Commute stop alarm arrival -> pause playback
         CommuteAlarmService.shared.onArrivalPauseMusic = {
             AudioPlayerEngine.shared.pause()
         }
@@ -66,10 +79,16 @@ struct JHMusicApp: App {
             }
             .animation(.easeInOut(duration: 0.35), value: auth.hasCompletedOnboarding)
             .preferredColorScheme(.dark)
+            .onOpenURL { url in
+                // Open shared Google Maps / Apple Maps links or jhmusic://stop?... directly in Commute Stop Alarm
+                let str = url.absoluteString
+                if str.contains("maps") || str.contains("goo.gl") || url.scheme == "jhmusic" {
+                    appState.pendingExternalMapsURL = str
+                    appState.isCommuteAlarmPresented = true
+                }
+            }
             .task {
-                // Automatic remote version.json check on launch
                 await updater.checkForUpdates(isManual: false)
-                // If user is signed in (not Guest Mode), sync Favorites & Playlists
                 if auth.isSignedIn {
                     await CloudSyncService.shared.syncNow(modelContext: modelContainer.mainContext)
                 }

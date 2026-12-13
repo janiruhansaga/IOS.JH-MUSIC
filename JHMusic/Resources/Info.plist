@@ -17,9 +17,22 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.0</string>
+	<string>2.0.0</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.jhmusic.ios</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>jhmusic</string>
+			</array>
+		</dict>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIRequiredDeviceCapabilities</key>
@@ -30,6 +43,16 @@
 	<string>JH Music uses your location in the background for the Bus &amp; Train Stop Alarm so it can pause your music and announce your stop even while your phone is locked.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>JH Music uses your location to measure distance to your selected bus stop or railway station and alert you before you miss your stop.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>JH Music uses the microphone for Mic Song Finder voice search and recording Voice Messages in Chat.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>JH Music uses Apple Speech Recognition in Mic Song Finder so you can speak or sing lyrics to instantly find songs.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>JH Music uses Face ID to protect your Secure Chat Vault.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>JH Music accesses your photo library so you can send photos and one-time view images in Chat.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>JH Music uses motion sensors for Shake-to-Skip playback control.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

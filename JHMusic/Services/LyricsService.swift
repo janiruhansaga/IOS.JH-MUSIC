@@ -81,6 +81,38 @@ actor LyricsService {
         memoryCache.removeValue(forKey: trackId)
     }
 
+    /// Manual Lyrics Search with user-edited title & artist query.
+    func manualSearchLyrics(title: String, artist: String, for trackId: String) async -> LyricsResult? {
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanArtist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTitle.isEmpty else { return nil }
+
+        if let exact = await fetchLRCLIBGet(title: cleanTitle, artist: cleanArtist, duration: 0) {
+            memoryCache[trackId] = exact
+            return exact
+        }
+        let query = cleanArtist.isEmpty ? cleanTitle : "\(cleanTitle) \(cleanArtist)"
+        if let searched = await fetchLRCLIBSearch(query: query, targetDuration: 0) {
+            memoryCache[trackId] = searched
+            return searched
+        }
+        return nil
+    }
+
+    /// Saves user-pasted or edited lyrics (plain or LRC format) locally for a track.
+    func saveCustomLyrics(content: String, for trackId: String) throws -> LyricsResult {
+        let destURL = FilePaths.localLyricsDirectory.appendingPathComponent("\(trackId).lrc")
+        try content.write(to: destURL, atomically: true, encoding: .utf8)
+        let synced = parseLRC(content: content)
+        let result = LyricsResult(
+            syncedLines: synced,
+            plainLyrics: synced.isEmpty ? content : nil,
+            source: .localLRC
+        )
+        memoryCache[trackId] = result
+        return result
+    }
+
     // MARK: - LRCLIB API
 
     private struct LRCLIBRecord: Decodable {

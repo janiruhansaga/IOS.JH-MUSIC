@@ -1,24 +1,32 @@
 import SwiftUI
 
 enum JHColors {
-    static let accent = Color(red: 0.52, green: 0.43, blue: 0.96)       // Vibrant Violet Indigo
-    static let accentSecondary = Color(red: 0.22, green: 0.78, blue: 0.96) // Luminous Cyan
-    static let accentWarm = Color(red: 0.98, green: 0.36, blue: 0.56)   // Coral Rose
+    @MainActor
+    static var accent: Color { AppState.shared.colorPalette.primaryColor }
+
+    @MainActor
+    static var accentSecondary: Color { AppState.shared.colorPalette.secondaryColor }
+
+    @MainActor
+    static var accentWarm: Color { AppState.shared.colorPalette.warmColor }
+
     static let baseBackground = Color(red: 0.047, green: 0.055, blue: 0.086)
     static let standardCard = Color(red: 0.105, green: 0.115, blue: 0.145)
     static let standardElevated = Color(red: 0.14, green: 0.15, blue: 0.185)
 
-    static let accentGradient = LinearGradient(
-        colors: [accent, accentSecondary],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
+    @MainActor
+    static var accentGradient: LinearGradient {
+        AppState.shared.colorPalette.gradient
+    }
 
-    static let warmGradient = LinearGradient(
-        colors: [accentWarm, accent],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
+    @MainActor
+    static var warmGradient: LinearGradient {
+        LinearGradient(
+            colors: [accentWarm, accent],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
 }
 
 struct LiquidGlassCardModifier: ViewModifier {
@@ -96,12 +104,49 @@ extension View {
     }
 }
 
-/// Dynamic blurred artwork backdrop that adapts smoothly to the currently playing track in Liquid Glass mode.
+/// Tracks vertical scroll offset inside ScrollViews to power the iOS 26 Collapsible Bottom Dock.
+struct ScrollOffsetPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
+struct ScrollDockCollapseObserver: View {
+    let coordinateSpaceName: String
+    @State private var lastY: CGFloat? = nil
+
+    var body: some View {
+        GeometryReader { geo in
+            Color.clear
+                .preference(
+                    key: ScrollOffsetPreferenceKey.self,
+                    value: geo.frame(in: .named(coordinateSpaceName)).minY
+                )
+        }
+        .frame(height: 0)
+        .onPreferenceChange(ScrollOffsetPreferenceKey.self) { newY in
+            if let prev = lastY {
+                let delta = newY - prev
+                if newY >= -10 {
+                    AppState.shared.expandDock()
+                } else if abs(delta) > 4 {
+                    AppState.shared.handleScrollDelta(delta)
+                }
+            }
+            lastY = newY
+        }
+    }
+}
+
+/// Dynamic blurred artwork backdrop that adapts smoothly to the currently playing track & palette.
 struct DynamicArtworkBackdrop: View {
     let artworkURL: URL?
     let trackId: String?
     var style: UIThemeStyle
     var intensity: Double = 0.52
+
+    private let appState = AppState.shared
 
     var body: some View {
         ZStack {
@@ -123,16 +168,15 @@ struct DynamicArtworkBackdrop: View {
                     .ignoresSafeArea()
                     .animation(.easeInOut(duration: 0.9), value: trackId)
                 } else {
-                    // Ambient Liquid Glass Aurora when idle
                     ZStack {
                         Circle()
-                            .fill(JHColors.accent.opacity(0.26))
+                            .fill(appState.colorPalette.primaryColor.opacity(0.28))
                             .frame(width: 340, height: 340)
                             .blur(radius: 100)
                             .offset(x: -110, y: -220)
 
                         Circle()
-                            .fill(JHColors.accentSecondary.opacity(0.18))
+                            .fill(appState.colorPalette.secondaryColor.opacity(0.20))
                             .frame(width: 320, height: 320)
                             .blur(radius: 100)
                             .offset(x: 130, y: 180)
@@ -140,7 +184,6 @@ struct DynamicArtworkBackdrop: View {
                     .ignoresSafeArea()
                 }
 
-                // Readability dark gradient scrim
                 LinearGradient(
                     colors: [
                         Color.black.opacity(0.45),

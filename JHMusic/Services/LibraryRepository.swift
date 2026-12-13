@@ -137,6 +137,38 @@ enum LibraryRepository {
     }
 
     @MainActor
+    static func recordListeningSeconds(track: Track, seconds: TimeInterval, in context: ModelContext) {
+        let tid = track.id
+        let descriptor = FetchDescriptor<ListeningStatEntity>(
+            predicate: #Predicate { $0.trackId == tid }
+        )
+        if let existing = (try? context.fetch(descriptor))?.first {
+            existing.listenedSeconds += seconds
+            existing.lastPlayedAt = Date()
+            existing.lastPlayedHour = Calendar.current.component(.hour, from: Date())
+        } else {
+            context.insert(ListeningStatEntity(track: track, listenedSeconds: seconds, playCount: 1))
+        }
+        try? context.save()
+    }
+
+    @MainActor
+    static func incrementPlayCount(track: Track, in context: ModelContext) {
+        let tid = track.id
+        let descriptor = FetchDescriptor<ListeningStatEntity>(
+            predicate: #Predicate { $0.trackId == tid }
+        )
+        if let existing = (try? context.fetch(descriptor))?.first {
+            existing.playCount += 1
+            existing.lastPlayedAt = Date()
+            existing.lastPlayedHour = Calendar.current.component(.hour, from: Date())
+        } else {
+            context.insert(ListeningStatEntity(track: track, listenedSeconds: 0, playCount: 1))
+        }
+        try? context.save()
+    }
+
+    @MainActor
     private static func triggerSyncIfSignedIn(context: ModelContext) {
         // Strictly zero Firestore calls in Guest Mode
         guard AuthService.shared.isSignedIn else { return }

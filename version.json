@@ -1,7 +1,7 @@
 {
-  "version": "1.0.0",
-  "build_number": 1,
-  "release_notes": "Initial production release of JH Music with Apple Liquid Glass UI, direct InnerTube live streaming, 5-band AVAudioEngine Equalizer, synced LRCLIB lyrics, offline downloads, and Bus & Train Destination Stop Alarm.",
-  "download_url": "https://github.com/jh-music-app/releases/latest",
+  "version": "2.0.0",
+  "build_number": 2,
+  "release_notes": "JH Music 2.0: Full Android feature parity on iOS 17+ — Apple iOS 26 Collapsible 5-tab Dock, 7 Color Palettes, Christmas Snowfall & Santa Intro, Artwork-Only Now Playing with 16-Band Spectrum Visualizer, Slowed+Reverb, 8D Spatial Audio, Crossfade, Shake-to-Skip, Dual Earbud Studio, Mic Song Finder, Lyrics Quote Cards, JH Wrapped, MapKit Stop Alarm Picker, Biometric Secure Chat Vault, Cloud Backup, WidgetKit, and Crash Diagnostics.",
+  "download_url": "https://github.com/janiruhansaga/IOS.JH-MUSIC/releases/latest",
   "is_mandatory": false
 }

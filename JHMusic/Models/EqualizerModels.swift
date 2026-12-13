@@ -1,7 +1,7 @@
 import Foundation
 
 enum AudioQuality: String, Codable, CaseIterable, Identifiable, Sendable {
-    case low = "Low"
+    case low = "Data Saver"
     case normal = "Normal"
     case high = "High"
     case best = "Best"
@@ -12,7 +12,7 @@ enum AudioQuality: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .low: return "Data Saver (~64 kbps)"
         case .normal: return "Balanced (~128 kbps)"
-        case .high: return "High Quality (~192 kbps)"
+        case .high: return "High Quality (Best Available)"
         case .best: return "Maximum Available Bitrate"
         }
     }
@@ -21,7 +21,7 @@ enum AudioQuality: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .low: return 64_000
         case .normal: return 128_000
-        case .high: return 192_000
+        case .high: return 256_000
         case .best: return 512_000
         }
     }
@@ -70,4 +70,17 @@ struct EqualizerSettings: Codable, Equatable, Sendable {
     var preset: EQPreset = .flat
     var bandGains: [Float] = [0, 0, 0, 0, 0] // -12.0 to +12.0 dB
     var bassBoost: Float = 0.0 // 0.0 to +12.0 dB
+
+    // Slowed + Reverb DSP
+    var slowedReverbEnabled: Bool = false
+    var slowedRate: Float = 0.84 // 0.72...0.96
+    var reverbWetMix: Float = 42.0 // 0...100%
+
+    // 8D Spatial Audio DSP
+    var spatial8DEnabled: Bool = false
+    var spatial8DSpeedHz: Double = 0.18 // 0.08...0.36 Hz
+
+    var requiresAudioEngineDSP: Bool {
+        isEnabled || slowedReverbEnabled || spatial8DEnabled
+    }
 }

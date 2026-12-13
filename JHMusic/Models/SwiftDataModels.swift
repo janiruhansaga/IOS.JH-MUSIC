@@ -186,6 +186,9 @@ final class PlaylistEntity {
     var playlistId: String
     var name: String
     var details: String
+    var isPublic: Bool = false
+    var authorName: String = "JH Music Listener"
+    var likesCount: Int = 0
     var createdAt: Date
     var updatedAt: Date
     @Relationship(deleteRule: .cascade, inverse: \PlaylistTrackEntry.playlist)
@@ -195,12 +198,18 @@ final class PlaylistEntity {
         playlistId: String = UUID().uuidString,
         name: String,
         details: String = "",
+        isPublic: Bool = false,
+        authorName: String = "JH Music Listener",
+        likesCount: Int = 0,
         createdAt: Date = Date(),
         updatedAt: Date = Date()
     ) {
         self.playlistId = playlistId
         self.name = name
         self.details = details
+        self.isPublic = isPublic
+        self.authorName = authorName
+        self.likesCount = likesCount
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -294,5 +303,35 @@ final class RecentStopEntity {
             latitude: latitude,
             longitude: longitude
         )
+    }
+}
+
+@Model
+final class ListeningStatEntity {
+    var statId: String
+    var trackId: String
+    var title: String
+    var artist: String
+    var artworkURLString: String?
+    var listenedSeconds: Double
+    var playCount: Int
+    var lastPlayedAt: Date
+    var lastPlayedHour: Int
+
+    init(
+        track: Track,
+        listenedSeconds: Double = 0,
+        playCount: Int = 1,
+        lastPlayedAt: Date = Date()
+    ) {
+        self.statId = UUID().uuidString
+        self.trackId = track.id
+        self.title = track.title
+        self.artist = track.artist
+        self.artworkURLString = track.artworkURL?.absoluteString
+        self.listenedSeconds = listenedSeconds
+        self.playCount = playCount
+        self.lastPlayedAt = lastPlayedAt
+        self.lastPlayedHour = Calendar.current.component(.hour, from: lastPlayedAt)
     }
 }

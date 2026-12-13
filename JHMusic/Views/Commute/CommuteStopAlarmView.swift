@@ -11,6 +11,7 @@ struct CommuteStopAlarmView: View {
     @State private var searchQuery = ""
     @State private var selectedDestination: CommuteDestination?
     @State private var pulseRadar = false
+    @State private var showMapPicker = false
 
     private let commute = CommuteAlarmService.shared
     private let appState = AppState.shared
@@ -54,11 +55,31 @@ struct CommuteStopAlarmView: View {
         }
         .preferredColorScheme(.dark)
         .onAppear {
+            if let pendingLink = appState.pendingExternalMapsURL {
+                appState.pendingExternalMapsURL = nil
+                if let parsed = commute.parseCoordinatesOrMapsLink(pendingLink) {
+                    selectedDestination = parsed
+                } else {
+                    searchQuery = pendingLink
+                    commute.searchPlaces(query: pendingLink)
+                }
+            }
             if selectedDestination == nil {
                 selectedDestination = commute.activeDestination
             }
             withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: false)) {
                 pulseRadar = true
+            }
+        }
+        .sheet(isPresented: $showMapPicker) {
+            let startCoord = selectedDestination?.coordinate
+                ?? commute.currentLocation?.coordinate
+                ?? CLLocationCoordinate2D(latitude: 6.9271, longitude: 79.8612)
+            CommuteMapPickerView(
+                initialCoordinate: startCoord,
+                alertRadiusMeters: commute.triggerRadiusMeters
+            ) { picked in
+                selectedDestination = picked
             }
         }
     }
@@ -161,9 +182,23 @@ struct CommuteStopAlarmView: View {
 
     private var destinationPickerCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Destination Stop", systemImage: "mappin.and.ellipse")
-                .font(.headline)
-                .foregroundStyle(.white)
+            HStack {
+                Label("Destination Stop", systemImage: "mappin.and.ellipse")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                Spacer()
+                Button {
+                    Haptics.light()
+                    showMapPicker = true
+                } label: {
+                    Label("Pick on Map", systemImage: "map.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(JHColors.accentSecondary, in: Capsule())
+                }
+            }
 
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")

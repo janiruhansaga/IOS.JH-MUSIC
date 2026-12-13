@@ -3,21 +3,23 @@ import SwiftData
 import UniformTypeIdentifiers
 
 enum LibrarySectionTab: String, CaseIterable, Identifiable {
+    case playlists = "Playlists"
     case favorites = "Favorites"
     case downloads = "Offline"
-    case playlists = "Playlists"
     case history = "History"
     case local = "Local Audio"
+    case community = "Community"
 
     var id: String { rawValue }
 
     var systemImage: String {
         switch self {
+        case .playlists: return "music.note.list"
         case .favorites: return "heart.fill"
         case .downloads: return "arrow.down.circle.fill"
-        case .playlists: return "music.note.list"
         case .history: return "clock.arrow.circlepath"
         case .local: return "folder.fill"
+        case .community: return "globe"
         }
     }
 }
@@ -69,7 +71,34 @@ struct LibraryView: View {
                     sectionTabsRow
 
                     ScrollView(.vertical, showsIndicators: false) {
+                        ScrollDockCollapseObserver(coordinateSpaceName: "libraryScroll")
                         VStack(spacing: 14) {
+                            // JH Wrapped Quick Banner
+                            Button {
+                                Haptics.light()
+                                appState.isWrappedPresented = true
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "sparkles")
+                                        .font(.title2)
+                                        .foregroundStyle(JHColors.accentSecondary)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("JH Wrapped Analytics")
+                                            .font(.subheadline.weight(.bold))
+                                            .foregroundStyle(.white)
+                                        Text("Top songs, top artists, total minutes & shareable story card")
+                                            .font(.caption2)
+                                            .foregroundStyle(.white.opacity(0.7))
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.bold))
+                                        .foregroundStyle(.white.opacity(0.55))
+                                }
+                                .jhSurface(cornerRadius: 18, style: appState.uiThemeStyle, padding: 13)
+                            }
+                            .buttonStyle(.plain)
+
                             switch selectedSection {
                             case .favorites:
                                 favoritesContent
@@ -81,11 +110,14 @@ struct LibraryView: View {
                                 historyContent
                             case .local:
                                 localAudioContent
+                            case .community:
+                                communityContent
                             }
                         }
                         .padding(.horizontal, 16)
                         .padding(.bottom, player.currentTrack == nil ? 96 : 168)
                     }
+                    .coordinateSpace(name: "libraryScroll")
                 }
                 .padding(.top, 8)
             }
@@ -385,9 +417,9 @@ struct LibraryView: View {
                                         .foregroundStyle(.white)
                                         .lineLimit(1)
 
-                                    Text("\(playlist.entries.count) \(playlist.entries.count == 1 ? "song" : "songs")")
+                                    Text("\(playlist.entries.count) \(playlist.entries.count == 1 ? "song" : "songs") • \(playlist.isPublic ? "Public" : "Private")")
                                         .font(.caption)
-                                        .foregroundStyle(JHColors.accentSecondary)
+                                        .foregroundStyle(playlist.isPublic ? .green : JHColors.accentSecondary)
 
                                     if !playlist.details.isEmpty {
                                         Text(playlist.details)
@@ -400,6 +432,16 @@ struct LibraryView: View {
                                 Spacer()
 
                                 Menu {
+                                    Button {
+                                        playlist.isPublic.toggle()
+                                        playlist.authorName = AuthService.shared.currentUser?.displayName ?? "JH Music Listener"
+                                        playlist.updatedAt = Date()
+                                        try? modelContext.save()
+                                        Task { await SocialChatService.shared.syncPublicPlaylists(localPublicPlaylists: playlists) }
+                                        appState.showToast(playlist.isPublic ? "Published to Community!" : "Set to Private")
+                                    } label: {
+                                        Label(playlist.isPublic ? "Make Private" : "Publish to Community", systemImage: playlist.isPublic ? "lock.fill" : "globe")
+                                    }
                                     Button {
                                         editPlaylistName = playlist.name
                                         editPlaylistDetails = playlist.details
@@ -515,6 +557,57 @@ struct LibraryView: View {
                     }
                 }
                 .jhSurface(cornerRadius: 20, style: appState.uiThemeStyle, padding: 8)
+            }
+        }
+    }
+
+    // MARK: - 6. Community Public Playlists
+
+    @ViewBuilder
+    private var communityContent: some View {
+        let items = SocialChatService.shared.communityPlaylists
+        if items.isEmpty {
+            emptyCard(
+                icon: "globe",
+                title: "No Community Playlists Yet",
+                subtitle: "Toggle any of your playlists to Public from the ••• menu to publish it to the JH Music community!"
+            )
+        } else {
+            VStack(spacing: 10) {
+                ForEach(items) { pl in
+                    Button {
+                        if !pl.tracks.isEmpty {
+                            player.playQueue(pl.tracks, startIndex: 0)
+                            appState.showToast("Playing \(pl.name)")
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Text("#\(pl.rank)")
+                                .font(.headline.weight(.black).monospacedDigit())
+                                .foregroundStyle(JHColors.accentSecondary)
+                                .frame(width: 30)
+                            ArtworkImageView(url: pl.tracks.first?.artworkURL, trackId: pl.tracks.first?.id, cornerRadius: 10)
+                                .frame(width: 52, height: 52)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(pl.name)
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                Text("by \(pl.authorName) • \(pl.tracks.count) tracks")
+                                    .font(.caption)
+                                    .foregroundStyle(.white.opacity(0.65))
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Image(systemName: "play.circle.fill")
+                                .font(.title2)
+                                .foregroundStyle(JHColors.accentSecondary)
+                        }
+                        .padding(10)
+                        .jhSurface(cornerRadius: 18, style: appState.uiThemeStyle)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
     }

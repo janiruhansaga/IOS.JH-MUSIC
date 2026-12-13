@@ -3,6 +3,12 @@ import AVFoundation
 import MediaPlayer
 import UIKit
 
+enum SleepTimerMode: Equatable {
+    case off
+    case countdown(endDate: Date)
+    case endOfTrack
+}
+
 @MainActor
 @Observable
 final class AudioPlayerEngine {
@@ -19,9 +25,34 @@ final class AudioPlayerEngine {
     var playbackError: String?
     var isUsingEQEngine: Bool = false
 
-    // MARK: - Playback Preferences
+    // Real-time 16-Band Spectrum Visualizer & Beat Pulse + Extracted Album Colors
+    var spectrumBands: [Float] = Array(repeating: 0.08, count: 16)
+    var beatEnergy: Float = 0.0
+    var albumColors: ExtractedAlbumColors = .fallback
+    var currentActiveLyricLine: String? = nil
+
+    // MARK: - Playback & DSP Preferences
     var shuffleEnabled: Bool = false
     var repeatMode: RepeatMode = .off
+    var playbackSpeed: Float = 1.0 {
+        didSet {
+            playbackSpeed = max(0.5, min(2.0, playbackSpeed))
+            applyDSPSettings()
+            if !isUsingEQEngine, isPlaying {
+                avPlayer?.rate = playbackSpeed
+            }
+            updateNowPlayingInfo()
+        }
+    }
+    var crossfadeSeconds: Double = 0.0 {
+        didSet {
+            crossfadeSeconds = max(0, min(12, crossfadeSeconds))
+            UserDefaults.standard.set(crossfadeSeconds, forKey: "jh_crossfade_seconds")
+        }
+    }
+    var gaplessEnabled: Bool = true {
+        didSet { UserDefaults.standard.set(gaplessEnabled, forKey: "jh_gapless_enabled") }
+    }
     var autoplayEnabled: Bool = true {
         didSet { UserDefaults.standard.set(autoplayEnabled, forKey: "jh_autoplay_enabled") }
     }
@@ -31,16 +62,20 @@ final class AudioPlayerEngine {
     var equalizerSettings: EqualizerSettings = EqualizerSettings() {
         didSet {
             saveEQSettings()
-            applyEQToEngine()
-            // If user turns EQ ON while currently streaming via AVPlayer and cached file is available, switch seamlessly
-            if equalizerSettings.isEnabled && !isUsingEQEngine, let cachedURL = currentCachedFileURL {
+            applyDSPSettings()
+            if equalizerSettings.requiresAudioEngineDSP && !isUsingEQEngine, let cachedURL = currentCachedFileURL {
                 switchToAudioEngine(fileURL: cachedURL, seekTo: currentTime, shouldPlay: isPlaying)
             }
         }
     }
 
-    // Callback invoked when a track starts playing (used for Play History & "Because You Listened")
+    // Sleep Timer
+    var sleepTimerMode: SleepTimerMode = .off
+    var sleepTimerRemainingSeconds: TimeInterval = 0
+
+    // Callbacks
     var onTrackStarted: ((Track) -> Void)?
+    var onListeningSecondsLogged: ((Track, TimeInterval) -> Void)?
 
     // MARK: - Hybrid Playback Backends
     private var avPlayer: AVPlayer?
@@ -50,18 +85,27 @@ final class AudioPlayerEngine {
 
     private let audioEngine = AVAudioEngine()
     private let playerNode = AVAudioPlayerNode()
-    private let eqNode = AVAudioUnitEQ(numberOfBands: 6) // Band 0: Low-Shelf Bass Boost + Bands 1..5: 5-Band EQ
+    private let timePitchNode = AVAudioUnitTimePitch()
+    private let reverbNode = AVAudioUnitReverb()
+    private let eqNode = AVAudioUnitEQ(numberOfBands: 7) // 0: BassBoost, 1..5: 5-Band EQ, 6: 8D Head-Shadow
     private var audioFile: AVAudioFile?
     private var engineStartFrame: AVAudioFramePosition = 0
     private var engineProgressTimer: Timer?
+    private var spatial8DTimer: Timer?
+    private var spatial8DPhase: Double = 0
+    private var sleepCheckTimer: Timer?
+    private var fallbackVisualizerTimer: Timer?
     private var enginePlaybackToken = UUID()
     private var isEngineConfigured = false
+    private var isTapInstalled = false
 
     private var currentStreamTask: Task<Void, Never>?
     private var backgroundCacheTask: Task<Void, Never>?
     private var autoplayFetchTask: Task<Void, Never>?
     private var currentCachedFileURL: URL?
     private var cachedArtworkImage: UIImage?
+    private var crossfadeTriggeredForTrackId: String?
+    private var listeningAccumulator: TimeInterval = 0
 
     private init() {
         loadPersistedSettings()
@@ -69,6 +113,7 @@ final class AudioPlayerEngine {
         configureAudioEngineGraph()
         setupRemoteCommands()
         observeAudioSessionNotifications()
+        startSleepAndVisualizerTimers()
     }
 
     // MARK: - Persistence
@@ -77,6 +122,10 @@ final class AudioPlayerEngine {
         if UserDefaults.standard.object(forKey: "jh_autoplay_enabled") != nil {
             autoplayEnabled = UserDefaults.standard.bool(forKey: "jh_autoplay_enabled")
         }
+        if UserDefaults.standard.object(forKey: "jh_gapless_enabled") != nil {
+            gaplessEnabled = UserDefaults.standard.bool(forKey: "jh_gapless_enabled")
+        }
+        crossfadeSeconds = UserDefaults.standard.double(forKey: "jh_crossfade_seconds")
         if let qualityRaw = UserDefaults.standard.string(forKey: "jh_audio_quality"),
            let q = AudioQuality(rawValue: qualityRaw) {
             audioQuality = q
@@ -93,7 +142,7 @@ final class AudioPlayerEngine {
         }
     }
 
-    // MARK: - Audio Session & AVAudioEngine Graph
+    // MARK: - Audio Session & AVAudioEngine DSP Graph
 
     func configureAudioSession() {
         let session = AVAudioSession.sharedInstance()
@@ -108,9 +157,14 @@ final class AudioPlayerEngine {
     private func configureAudioEngineGraph() {
         guard !isEngineConfigured else { return }
         audioEngine.attach(playerNode)
+        audioEngine.attach(timePitchNode)
+        audioEngine.attach(reverbNode)
         audioEngine.attach(eqNode)
 
-        // Band 0: Dedicated Low-Shelf Bass Boost at 80 Hz
+        reverbNode.loadFactoryPreset(.largeHall2)
+        reverbNode.wetDryMix = 0
+
+        // Band 0: Low-Shelf Bass Boost at 80 Hz
         let bassBand = eqNode.bands[0]
         bassBand.filterType = .lowShelf
         bassBand.frequency = 80
@@ -118,7 +172,7 @@ final class AudioPlayerEngine {
         bassBand.gain = 0
         bassBand.bypass = false
 
-        // Bands 1..5: 5-Band Parametric EQ (60Hz, 230Hz, 910Hz, 3.6kHz, 14kHz)
+        // Bands 1..5: 5-Band Parametric EQ
         let freqs = EqualizerSettings.bandFrequencies
         for idx in 0..<5 {
             let band = eqNode.bands[idx + 1]
@@ -129,18 +183,131 @@ final class AudioPlayerEngine {
             band.bypass = false
         }
 
-        audioEngine.connect(playerNode, to: eqNode, format: nil)
-        audioEngine.connect(eqNode, to: audioEngine.mainMixerNode, format: nil)
+        // Band 6: 8D Spatial Head-Shadow High-Shelf Filter
+        let shadowBand = eqNode.bands[6]
+        shadowBand.filterType = .highShelf
+        shadowBand.frequency = 4200
+        shadowBand.gain = 0
+        shadowBand.bypass = true
+
+        connectEngineNodes(format: nil)
         isEngineConfigured = true
-        applyEQToEngine()
+        applyDSPSettings()
     }
 
-    func applyEQToEngine() {
-        eqNode.bypass = !equalizerSettings.isEnabled
-        eqNode.bands[0].gain = equalizerSettings.isEnabled ? equalizerSettings.bassBoost : 0
+    private func connectEngineNodes(format: AVAudioFormat?) {
+        audioEngine.connect(playerNode, to: timePitchNode, format: format)
+        audioEngine.connect(timePitchNode, to: eqNode, format: format)
+        audioEngine.connect(eqNode, to: reverbNode, format: format)
+        audioEngine.connect(reverbNode, to: audioEngine.mainMixerNode, format: format)
+    }
+
+    func applyDSPSettings() {
+        // 1. Multi-band EQ & Bass Boost
+        let eqActive = equalizerSettings.isEnabled
+        eqNode.bypass = !(eqActive || equalizerSettings.spatial8DEnabled)
+        eqNode.bands[0].gain = eqActive ? equalizerSettings.bassBoost : 0
         for idx in 0..<min(5, equalizerSettings.bandGains.count) {
-            eqNode.bands[idx + 1].gain = equalizerSettings.isEnabled ? equalizerSettings.bandGains[idx] : 0
+            eqNode.bands[idx + 1].gain = eqActive ? equalizerSettings.bandGains[idx] : 0
         }
+
+        // 2. Slowed + Reverb & Playback Speed
+        if equalizerSettings.slowedReverbEnabled {
+            let rate = max(0.72, min(0.96, equalizerSettings.slowedRate))
+            timePitchNode.rate = rate
+            // Subtle vinyl tape pitch drop proportional to slowdown
+            let ratio = Double(rate)
+            timePitchNode.pitch = Float(1200.0 * log2(ratio) * 0.45)
+            reverbNode.wetDryMix = max(0, min(100, equalizerSettings.reverbWetMix))
+        } else {
+            timePitchNode.rate = playbackSpeed
+            timePitchNode.pitch = 0
+            reverbNode.wetDryMix = 0
+        }
+
+        // 3. 8D Spatial Audio Orbit Panning & Head Shadow
+        eqNode.bands[6].bypass = !equalizerSettings.spatial8DEnabled
+        if equalizerSettings.spatial8DEnabled {
+            startSpatial8DOrbit()
+        } else {
+            stopSpatial8DOrbit()
+            playerNode.pan = 0
+            eqNode.bands[6].gain = 0
+        }
+    }
+
+    private func startSpatial8DOrbit() {
+        guard spatial8DTimer == nil else { return }
+        spatial8DTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.equalizerSettings.spatial8DEnabled else { return }
+                guard self.isPlaying else { return }
+                let freq = max(0.08, min(0.36, self.equalizerSettings.spatial8DSpeedHz))
+                self.spatial8DPhase += (2.0 * .pi * freq) / 30.0
+                if self.spatial8DPhase > 2.0 * .pi {
+                    self.spatial8DPhase -= 2.0 * .pi
+                }
+                let panVal = Float(sin(self.spatial8DPhase)) * 0.92
+                self.playerNode.pan = panVal
+                // Head-shadow subtle high-frequency dip when passing "behind" the listener
+                let rearFactor = max(0.0, -cos(self.spatial8DPhase))
+                self.eqNode.bands[6].gain = Float(-4.5 * rearFactor)
+            }
+        }
+    }
+
+    private func stopSpatial8DOrbit() {
+        spatial8DTimer?.invalidate()
+        spatial8DTimer = nil
+    }
+
+    private func installSpectrumTapIfNeeded() {
+        guard !isTapInstalled else { return }
+        let mixer = audioEngine.mainMixerNode
+        let format = mixer.outputFormat(forBus: 0)
+        guard format.sampleRate > 0 && format.channelCount > 0 else { return }
+
+        mixer.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+            guard let channelData = buffer.floatChannelData?[0] else { return }
+            let frameLength = Int(buffer.frameLength)
+            guard frameLength >= 32 else { return }
+
+            let bandCount = 16
+            let strideSize = max(1, frameLength / bandCount)
+            var bands = [Float](repeating: 0, count: bandCount)
+            var bassSum: Float = 0
+
+            for b in 0..<bandCount {
+                let start = b * strideSize
+                let end = min(frameLength, start + strideSize)
+                var energy: Float = 0
+                for i in start..<end {
+                    let s = abs(channelData[i])
+                    energy += s
+                }
+                let avg = energy / Float(max(1, end - start))
+                // Shape curve so visual spectrum looks lively and balanced
+                let shaped = min(1.0, pow(avg * 3.8, 0.72))
+                bands[b] = max(0.06, shaped)
+                if b < 4 { bassSum += shaped }
+            }
+            let beat = min(1.0, bassSum / 4.0)
+
+            Task { @MainActor [weak self] in
+                guard let self, self.isUsingEQEngine, self.isPlaying else { return }
+                for i in 0..<16 {
+                    self.spectrumBands[i] = self.spectrumBands[i] * 0.55 + bands[i] * 0.45
+                }
+                self.beatEnergy = self.beatEnergy * 0.6 + beat * 0.4
+            }
+        }
+        isTapInstalled = true
+    }
+
+    private func removeSpectrumTapIfNeeded() {
+        guard isTapInstalled else { return }
+        audioEngine.mainMixerNode.removeTap(onBus: 0)
+        isTapInstalled = false
     }
 
     func applyPreset(_ preset: EQPreset) {
@@ -163,6 +330,94 @@ final class AudioPlayerEngine {
         equalizerSettings.preset = .flat
         equalizerSettings.bandGains = [0, 0, 0, 0, 0]
         equalizerSettings.bassBoost = 0
+        equalizerSettings.slowedReverbEnabled = false
+        equalizerSettings.spatial8DEnabled = false
+    }
+
+    // MARK: - Sleep Timer API
+
+    func setSleepTimer(minutes: Int) {
+        let endDate = Date().addingTimeInterval(TimeInterval(minutes * 60))
+        sleepTimerMode = .countdown(endDate: endDate)
+        sleepTimerRemainingSeconds = TimeInterval(minutes * 60)
+        Haptics.success()
+    }
+
+    func setSleepTimerEndOfTrack() {
+        sleepTimerMode = .endOfTrack
+        sleepTimerRemainingSeconds = max(0, duration - currentTime)
+        Haptics.success()
+    }
+
+    func cancelSleepTimer() {
+        sleepTimerMode = .off
+        sleepTimerRemainingSeconds = 0
+        Haptics.light()
+    }
+
+    var sleepTimerBadgeText: String? {
+        switch sleepTimerMode {
+        case .off:
+            return nil
+        case .endOfTrack:
+            return "End of Track"
+        case .countdown:
+            let mins = Int(ceil(sleepTimerRemainingSeconds / 60.0))
+            return "\(max(1, mins))m"
+        }
+    }
+
+    private func startSleepAndVisualizerTimers() {
+        sleepCheckTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                // Track real listening analytics seconds for JH Wrapped
+                if self.isPlaying, let track = self.currentTrack {
+                    self.listeningAccumulator += 1.0
+                    if self.listeningAccumulator >= 10.0 {
+                        let logged = self.listeningAccumulator
+                        self.listeningAccumulator = 0
+                        self.onListeningSecondsLogged?(track, logged)
+                    }
+                }
+                // Check sleep countdown
+                if case .countdown(let endDate) = self.sleepTimerMode {
+                    let rem = endDate.timeIntervalSinceNow
+                    if rem <= 0 {
+                        self.sleepTimerMode = .off
+                        self.sleepTimerRemainingSeconds = 0
+                        self.pause()
+                        AppState.shared.showToast("Sleep timer finished — playback paused")
+                    } else {
+                        self.sleepTimerRemainingSeconds = rem
+                    }
+                }
+            }
+        }
+
+        // Smooth organic spectrum motion when streaming via AVPlayer (before AVAudioEngine handoff)
+        fallbackVisualizerTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if !self.isPlaying {
+                    for i in 0..<16 {
+                        self.spectrumBands[i] = max(0.06, self.spectrumBands[i] * 0.82)
+                    }
+                    self.beatEnergy *= 0.82
+                    return
+                }
+                if !self.isUsingEQEngine {
+                    let t = Date().timeIntervalSinceReferenceDate
+                    let beat = Float(0.45 + 0.40 * abs(sin(t * 3.1)))
+                    self.beatEnergy = self.beatEnergy * 0.5 + beat * 0.5
+                    for i in 0..<16 {
+                        let wave = abs(sin(t * (2.6 + Double(i) * 0.35) + Double(i) * 0.7))
+                        let target = Float(0.14 + wave * 0.72) * (i < 5 ? 1.05 : 0.85)
+                        self.spectrumBands[i] = min(1.0, self.spectrumBands[i] * 0.55 + target * 0.45)
+                    }
+                }
+            }
+        }
     }
 
     // MARK: - Queue & Playback API
@@ -267,6 +522,7 @@ final class AudioPlayerEngine {
         }
         isPlaying = false
         updateNowPlayingInfo()
+        syncWidgetAndPresence()
     }
 
     func resume() {
@@ -285,9 +541,11 @@ final class AudioPlayerEngine {
             }
         } else {
             avPlayer?.play()
+            avPlayer?.rate = playbackSpeed
             isPlaying = true
         }
         updateNowPlayingInfo()
+        syncWidgetAndPresence()
     }
 
     func stop() {
@@ -298,10 +556,21 @@ final class AudioPlayerEngine {
         currentTime = 0
         duration = 0
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        syncWidgetAndPresence()
     }
 
     func nextTrack(userInitiated: Bool = true) {
         guard !queue.isEmpty else { return }
+
+        // Check End-of-Track Sleep Timer
+        if !userInitiated && sleepTimerMode == .endOfTrack {
+            sleepTimerMode = .off
+            sleepTimerRemainingSeconds = 0
+            pause()
+            seek(to: 0)
+            AppState.shared.showToast("Sleep timer paused playback at end of track")
+            return
+        }
 
         if repeatMode == .one && !userInitiated, currentTrack != nil {
             seek(to: 0)
@@ -327,13 +596,11 @@ final class AudioPlayerEngine {
             currentIndex = 0
             startTrack(queue[currentIndex])
         } else if autoplayEnabled, let lastTrack = currentTrack, !lastTrack.isLocal {
-            // Fetch related songs via youtubei/v1/next and continue endless radio
             isLoading = true
             Task { [weak self] in
                 guard let self else { return }
-                let related = await InnerTubeClient.shared.fetchRelatedTracks(videoId: lastTrack.id, limit: 15)
-                let existingIDs = Set(self.queue.map(\.id))
-                let fresh = related.filter { !existingIDs.contains($0.id) }
+                let related = await InnerTubeClient.shared.fetchRelatedTracks(videoId: lastTrack.id, limit: 18)
+                let fresh = self.filterSmartAutoplayDuplicates(candidates: related)
                 if !fresh.isEmpty {
                     self.queue.append(contentsOf: fresh)
                     self.currentIndex += 1
@@ -379,6 +646,34 @@ final class AudioPlayerEngine {
         updateNowPlayingInfo()
     }
 
+    // MARK: - Smart Autoplay Duplicate Deduplication
+
+    private func normalizedSongFingerprint(_ track: Track) -> String {
+        let cleanedTitle = track.title
+            .lowercased()
+            .replacingOccurrences(of: #"\(.*?\)|\[.*?\]|\|.*$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"[^a-z0-9\u0D80-\u0DFF]"#, with: "", options: .regularExpression)
+        let cleanedArtist = track.artist
+            .lowercased()
+            .replacingOccurrences(of: "official", with: "")
+            .replacingOccurrences(of: "vevo", with: "")
+            .replacingOccurrences(of: #"[^a-z0-9\u0D80-\u0DFF]"#, with: "", options: .regularExpression)
+        return "\(cleanedTitle)_\(cleanedArtist.prefix(12))"
+    }
+
+    private func filterSmartAutoplayDuplicates(candidates: [Track]) -> [Track] {
+        var existingIDs = Set(queue.map(\.id))
+        var existingFingerprints = Set(queue.map { normalizedSongFingerprint($0) })
+        var unique: [Track] = []
+        for track in candidates {
+            let fp = normalizedSongFingerprint(track)
+            if existingIDs.insert(track.id).inserted && existingFingerprints.insert(fp).inserted {
+                unique.append(track)
+            }
+        }
+        return unique
+    }
+
     // MARK: - Track Start & Resolution
 
     private func startTrack(_ track: Track) {
@@ -393,21 +688,24 @@ final class AudioPlayerEngine {
         isLoading = true
         currentCachedFileURL = nil
         cachedArtworkImage = nil
+        currentActiveLyricLine = nil
+        crossfadeTriggeredForTrackId = nil
 
         configureAudioSession()
         onTrackStarted?(track)
         loadNowPlayingArtwork(for: track)
         updateNowPlayingInfo()
+        syncWidgetAndPresence()
         maybePrefetchAutoplayIfNearEnd()
 
-        // 1. Check Offline Download or Local Device Audio first (instant, works offline with full 5-band EQ)
+        // 1. Offline Download or Local Device Audio
         if let localURL = resolveLocalFileURL(for: track) {
             currentCachedFileURL = localURL
             playViaAudioEngine(fileURL: localURL, startTime: 0, autoPlay: true)
             return
         }
 
-        // 2. Check Streaming Cache for already-cached online track (instant + full 5-band EQ)
+        // 2. Cached Online Track
         let streamCacheURL = CacheManager.shared.cachedAudioURL(for: track.id)
         if FileManager.default.fileExists(atPath: streamCacheURL.path) {
             currentCachedFileURL = streamCacheURL
@@ -415,7 +713,7 @@ final class AudioPlayerEngine {
             return
         }
 
-        // 3. Resolve Live YouTube Audio Stream via InnerTubeClient
+        // 3. Live InnerTube Audio Stream
         currentStreamTask = Task { [weak self] in
             guard let self else { return }
             do {
@@ -429,7 +727,6 @@ final class AudioPlayerEngine {
                 }
                 self.playViaAVPlayer(stream: resolved, track: track)
 
-                // Concurrently cache non-HLS audio streams to StreamCache for EQ DSP & instant replay
                 if !resolved.isHLS {
                     self.cacheStreamInBackground(stream: resolved, trackId: track.id)
                 }
@@ -449,7 +746,6 @@ final class AudioPlayerEngine {
                 return localURL
             }
         }
-        // Check offline downloads folder by trackId or localFileName
         let offlineDir = FilePaths.offlineAudioDirectory
         if let fileName = track.localFileName {
             let candidate = offlineDir.appendingPathComponent(fileName)
@@ -464,7 +760,7 @@ final class AudioPlayerEngine {
         return nil
     }
 
-    // MARK: - AVAudioEngine Playback (Local / Offline / Cached + 5-Band EQ & Bass Boost)
+    // MARK: - AVAudioEngine Playback (EQ + Slowed/Reverb + 8D Spatial + Live 16-Band Spectrum)
 
     private func playViaAudioEngine(fileURL: URL, startTime: TimeInterval, autoPlay: Bool) {
         do {
@@ -475,24 +771,28 @@ final class AudioPlayerEngine {
                 duration = Double(file.length) / sampleRate
             }
 
+            removeSpectrumTapIfNeeded()
             audioEngine.stop()
             playerNode.stop()
             audioEngine.disconnectNodeOutput(playerNode)
+            audioEngine.disconnectNodeOutput(timePitchNode)
             audioEngine.disconnectNodeOutput(eqNode)
+            audioEngine.disconnectNodeOutput(reverbNode)
 
-            audioEngine.connect(playerNode, to: eqNode, format: file.processingFormat)
-            audioEngine.connect(eqNode, to: audioEngine.mainMixerNode, format: file.processingFormat)
-            applyEQToEngine()
+            connectEngineNodes(format: file.processingFormat)
+            applyDSPSettings()
 
             audioEngine.prepare()
             try audioEngine.start()
+            installSpectrumTapIfNeeded()
 
             isUsingEQEngine = true
             isLoading = false
+            applyFadeInIfCrossfade()
             scheduleEnginePlayback(from: startTime, autoPlay: autoPlay)
             updateNowPlayingInfo()
+            syncWidgetAndPresence()
         } catch {
-            // Fallback to AVPlayer if AVAudioFile cannot decode format
             isUsingEQEngine = false
             let item = AVPlayerItem(url: fileURL)
             setupAVPlayer(with: item, startTime: startTime, autoPlay: autoPlay)
@@ -557,10 +857,11 @@ final class AudioPlayerEngine {
 
     private func startEngineTimer() {
         stopEngineTimer()
-        engineProgressTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+        engineProgressTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, self.isUsingEQEngine, self.isPlaying else { return }
                 self.currentTime = self.computeEngineCurrentTime()
+                self.handleCrossfadeProgress()
             }
         }
     }
@@ -573,6 +874,46 @@ final class AudioPlayerEngine {
     private func switchToAudioEngine(fileURL: URL, seekTo time: TimeInterval, shouldPlay: Bool) {
         teardownAVPlayer()
         playViaAudioEngine(fileURL: fileURL, startTime: time, autoPlay: shouldPlay)
+    }
+
+    // MARK: - Crossfade Helpers
+
+    private func applyFadeInIfCrossfade() {
+        guard crossfadeSeconds >= 1.0 else {
+            playerNode.volume = 1.0
+            avPlayer?.volume = 1.0
+            return
+        }
+        let steps = 10
+        let stepDur = min(1.5, crossfadeSeconds * 0.4) / Double(steps)
+        playerNode.volume = 0.15
+        avPlayer?.volume = 0.15
+        Task { @MainActor [weak self] in
+            for i in 1...steps {
+                try? await Task.sleep(nanoseconds: UInt64(stepDur * 1_000_000_000))
+                let vol = Float(i) / Float(steps)
+                self?.playerNode.volume = vol
+                self?.avPlayer?.volume = vol
+            }
+        }
+    }
+
+    private func handleCrossfadeProgress() {
+        guard crossfadeSeconds >= 1.0,
+              duration > crossfadeSeconds + 4.0,
+              let trackId = currentTrack?.id,
+              repeatMode != .one else { return }
+
+        let remaining = duration - currentTime
+        if remaining <= crossfadeSeconds && remaining > 0.25 {
+            let vol = Float(max(0.08, remaining / crossfadeSeconds))
+            playerNode.volume = vol
+            avPlayer?.volume = vol
+            if remaining <= 0.6 && crossfadeTriggeredForTrackId != trackId {
+                crossfadeTriggeredForTrackId = trackId
+                nextTrack(userInitiated: false)
+            }
+        }
     }
 
     // MARK: - AVPlayer Streaming Backend
@@ -592,10 +933,10 @@ final class AudioPlayerEngine {
         isUsingEQEngine = false
 
         let player = AVPlayer(playerItem: item)
-        player.automaticallyWaitsToMinimizeStalling = true
+        player.automaticallyWaitsToMinimizeStalling = !gaplessEnabled
         avPlayer = player
 
-        let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
+        let interval = CMTime(seconds: 0.2, preferredTimescale: 600)
         timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             Task { @MainActor [weak self] in
                 guard let self, !self.isUsingEQEngine else { return }
@@ -611,6 +952,7 @@ final class AudioPlayerEngine {
                     self.isLoading = false
                     self.updateNowPlayingInfo()
                 }
+                self.handleCrossfadeProgress()
             }
         }
 
@@ -640,12 +982,15 @@ final class AudioPlayerEngine {
         if startTime > 0 {
             player.seek(to: CMTime(seconds: startTime, preferredTimescale: 600))
         }
+        applyFadeInIfCrossfade()
         if autoPlay {
             player.play()
+            player.rate = playbackSpeed
             isPlaying = true
         }
         isLoading = false
         updateNowPlayingInfo()
+        syncWidgetAndPresence()
     }
 
     private func cacheStreamInBackground(stream: ResolvedAudioStream, trackId: String) {
@@ -666,14 +1011,12 @@ final class AudioPlayerEngine {
                 await MainActor.run {
                     guard let self, self.currentTrack?.id == trackId else { return }
                     self.currentCachedFileURL = destURL
-                    // If EQ is enabled, seamlessly switch to AVAudioEngine + AVAudioUnitEQ at exact timestamp
-                    if self.equalizerSettings.isEnabled && !self.isUsingEQEngine {
+                    // Hand off seamlessly to AVAudioEngine whenever any Pro DSP (EQ, Slowed+Reverb, 8D) is active
+                    if self.equalizerSettings.requiresAudioEngineDSP && !self.isUsingEQEngine {
                         self.switchToAudioEngine(fileURL: destURL, seekTo: self.currentTime, shouldPlay: self.isPlaying)
                     }
                 }
-            } catch {
-                // Non-fatal: AVPlayer streaming continues uninterrupted
-            }
+            } catch {}
         }
     }
 
@@ -686,10 +1029,9 @@ final class AudioPlayerEngine {
         autoplayFetchTask?.cancel()
         autoplayFetchTask = Task { [weak self] in
             guard let self else { return }
-            let related = await InnerTubeClient.shared.fetchRelatedTracks(videoId: track.id, limit: 12)
+            let related = await InnerTubeClient.shared.fetchRelatedTracks(videoId: track.id, limit: 15)
             guard !Task.isCancelled else { return }
-            let existingIDs = Set(self.queue.map(\.id))
-            let fresh = related.filter { !existingIDs.contains($0.id) }
+            let fresh = self.filterSmartAutoplayDuplicates(candidates: related)
             if !fresh.isEmpty {
                 self.queue.append(contentsOf: fresh)
             }
@@ -721,6 +1063,7 @@ final class AudioPlayerEngine {
     private func teardownAudioEngine() {
         enginePlaybackToken = UUID()
         stopEngineTimer()
+        removeSpectrumTapIfNeeded()
         playerNode.stop()
         if audioEngine.isRunning {
             audioEngine.pause()
@@ -729,7 +1072,7 @@ final class AudioPlayerEngine {
         isUsingEQEngine = false
     }
 
-    // MARK: - Lock Screen / Control Center / Dynamic Island (MediaPlayer)
+    // MARK: - Lock Screen / Control Center / WidgetKit / Presence
 
     private func setupRemoteCommands() {
         let center = MPRemoteCommandCenter.shared()
@@ -780,12 +1123,13 @@ final class AudioPlayerEngine {
             return
         }
 
+        let effectiveRate: Double = isPlaying ? Double(equalizerSettings.slowedReverbEnabled ? equalizerSettings.slowedRate : playbackSpeed) : 0.0
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: track.title,
             MPMediaItemPropertyArtist: track.artist,
             MPMediaItemPropertyPlaybackDuration: duration > 0 ? duration : track.duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0
+            MPNowPlayingInfoPropertyPlaybackRate: effectiveRate
         ]
         if let album = track.album {
             info[MPMediaItemPropertyAlbumTitle] = album
@@ -796,24 +1140,67 @@ final class AudioPlayerEngine {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
+    func updateActiveLyricLine(_ text: String?) {
+        guard currentActiveLyricLine != text else { return }
+        currentActiveLyricLine = text
+        syncWidgetAndPresence()
+    }
+
+    private func syncWidgetAndPresence() {
+        WidgetBridge.shared.updateSnapshot(
+            track: currentTrack,
+            isPlaying: isPlaying,
+            activeLyric: currentActiveLyricLine,
+            artworkImage: cachedArtworkImage
+        )
+        SocialChatService.shared.broadcastListeningPresence(
+            track: isPlaying ? currentTrack : nil
+        )
+    }
+
     private func loadNowPlayingArtwork(for track: Track) {
-        // Check offline artwork first
         let offlineArt = FilePaths.offlineArtworkDirectory.appendingPathComponent("\(track.id).jpg")
         if let data = try? Data(contentsOf: offlineArt), let image = UIImage(data: data) {
-            cachedArtworkImage = image
-            updateNowPlayingInfo()
+            applyLoadedArtwork(image)
             return
         }
 
-        guard let url = track.highResArtworkURL ?? track.artworkURL else { return }
+        guard let url = track.highResArtworkURL ?? track.artworkURL else {
+            albumColors = .fallback
+            return
+        }
         Task.detached(priority: .utility) { [weak self] in
             guard let (data, _) = try? await URLSession.shared.data(from: url),
-                  let image = UIImage(data: data) else { return }
+                  let rawImage = UIImage(data: data) else { return }
+            let capped = Self.downsampleImage(rawImage, maxDimension: 512)
+            let extracted = ArtworkColorExtractor.extractColors(from: capped)
             await MainActor.run {
                 guard let self, self.currentTrack?.id == track.id else { return }
-                self.cachedArtworkImage = image
+                self.cachedArtworkImage = capped
+                self.albumColors = extracted
                 self.updateNowPlayingInfo()
+                self.syncWidgetAndPresence()
             }
+        }
+    }
+
+    private func applyLoadedArtwork(_ image: UIImage) {
+        let capped = Self.downsampleImage(image, maxDimension: 512)
+        cachedArtworkImage = capped
+        albumColors = ArtworkColorExtractor.extractColors(from: capped)
+        updateNowPlayingInfo()
+        syncWidgetAndPresence()
+    }
+
+    nonisolated private static func downsampleImage(_ image: UIImage, maxDimension: CGFloat) -> UIImage {
+        let size = image.size
+        let maxSide = max(size.width, size.height)
+        guard maxSide > maxDimension else { return image }
+        let scale = maxDimension / maxSide
+        let newSize = CGSize(width: size.width * scale, height: size.height * scale)
+        let renderer = UIGraphicsImageRenderer(size: newSize)
+        return renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: newSize))
         }
     }
 

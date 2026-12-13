@@ -35,6 +35,7 @@ struct SearchView: View {
                     filterChipsBar
 
                     ScrollView(.vertical, showsIndicators: false) {
+                        ScrollDockCollapseObserver(coordinateSpaceName: "searchScroll")
                         LazyVStack(alignment: .leading, spacing: 12) {
                             if !viewModel.suggestions.isEmpty && isSearchFocused {
                                 suggestionsSection
@@ -50,6 +51,7 @@ struct SearchView: View {
                         }
                         .padding(.bottom, player.currentTrack == nil ? 96 : 168)
                     }
+                    .coordinateSpace(name: "searchScroll")
                 }
                 .padding(.top, 8)
             }
@@ -106,6 +108,18 @@ struct SearchView: View {
                     }
                     .accessibilityLabel("Clear search text")
                 }
+
+                Button {
+                    isSearchFocused = false
+                    Haptics.medium()
+                    appState.isMicFinderPresented = true
+                } label: {
+                    Image(systemName: "mic.fill")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(JHColors.accentSecondary)
+                        .frame(width: 30, height: 30)
+                }
+                .accessibilityLabel("Mic Song Finder")
             }
             .padding(.horizontal, 14)
             .frame(height: 46)
@@ -269,6 +283,43 @@ struct SearchView: View {
     @ViewBuilder
     private var resultsSection: some View {
         switch viewModel.selectedFilter {
+        case .all:
+            if !viewModel.results.artists.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(viewModel.results.artists.prefix(6)) { artist in
+                            Button {
+                                appState.openArtistProfile(name: artist.name, browseId: artist.id, artworkURL: artist.artworkURL)
+                            } label: {
+                                VStack(spacing: 6) {
+                                    ArtworkImageView(url: artist.artworkURL, cornerRadius: 32)
+                                        .frame(width: 64, height: 64)
+                                        .clipShape(Circle())
+                                    Text(artist.name)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .lineLimit(1)
+                                }
+                                .frame(width: 78)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+            }
+            if !viewModel.results.tracks.isEmpty {
+                VStack(spacing: 4) {
+                    ForEach(viewModel.results.tracks) { track in
+                        TrackRowView(track: track, showPublishBadge: true) {
+                            player.play(track: track, in: viewModel.results.tracks)
+                        }
+                    }
+                }
+                .jhSurface(cornerRadius: 20, style: appState.uiThemeStyle, padding: 8)
+                .padding(.horizontal, 16)
+            }
+
         case .songs, .latest, .videos:
             VStack(spacing: 4) {
                 ForEach(viewModel.results.tracks) { track in
@@ -324,10 +375,9 @@ struct SearchView: View {
             VStack(spacing: 8) {
                 ForEach(viewModel.results.artists) { artist in
                     Button {
-                        selectedBrowseItem = BrowseTarget(
-                            id: artist.id,
-                            title: artist.name,
-                            subtitle: artist.subscribersText,
+                        appState.openArtistProfile(
+                            name: artist.name,
+                            browseId: artist.id,
                             artworkURL: artist.artworkURL
                         )
                     } label: {
