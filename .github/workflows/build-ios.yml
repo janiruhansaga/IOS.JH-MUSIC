@@ -26,8 +26,9 @@ jobs:
       - name: Create Unsigned IPA
         run: |
           mkdir -p Payload
-          cp -r "build/Build/Products/Release-iphoneos/JH Music.app" Payload/
-          zip -r JHMusic.ipa Payload
+          cp -r "build/Build/Products/Release-iphoneos/JHMusic.app" Payload/JHMusic.app
+          codesign --force --deep --sign - --timestamp=none Payload/JHMusic.app
+          zip -r -y JHMusic.ipa Payload
 
       - name: Upload IPA file
         uses: actions/upload-artifact@v4

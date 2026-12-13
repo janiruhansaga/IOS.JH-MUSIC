@@ -15,7 +15,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "B01D549BD92BFFF26B554DBC"
-               BuildableName = "JH Music.app"
+               BuildableName = "JHMusic.app"
                BlueprintName = "JHMusic"
                ReferencedContainer = "container:JHMusic.xcodeproj">
             </BuildableReference>
@@ -37,7 +37,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "B01D549BD92BFFF26B554DBC"
-            BuildableName = "JH Music.app"
+            BuildableName = "JHMusic.app"
             BlueprintName = "JHMusic"
             ReferencedContainer = "container:JHMusic.xcodeproj">
          </BuildableReference>

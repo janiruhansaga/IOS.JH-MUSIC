@@ -54,17 +54,27 @@ jobs:
         env:
           BUILD_CONFIG: ${{ github.event.inputs.configuration || 'Release' }}
         run: |
-          APP_PATH="$GITHUB_WORKSPACE/build/DerivedData/Build/Products/${BUILD_CONFIG}-iphoneos/JH Music.app"
+          APP_PATH="$GITHUB_WORKSPACE/build/DerivedData/Build/Products/${BUILD_CONFIG}-iphoneos/JHMusic.app"
           if [ ! -d "$APP_PATH" ]; then
             echo "Error: Could not find built .app at $APP_PATH"
             find "$GITHUB_WORKSPACE/build/DerivedData/Build/Products" -maxdepth 3
             exit 1
           fi
 
+          rm -rf "$GITHUB_WORKSPACE/build/ipa"
           mkdir -p "$GITHUB_WORKSPACE/build/ipa/Payload"
-          cp -R "$APP_PATH" "$GITHUB_WORKSPACE/build/ipa/Payload/"
+          cp -R "$APP_PATH" "$GITHUB_WORKSPACE/build/ipa/Payload/JHMusic.app"
+
+          # Remove any macOS junk files & stale code signatures, then apply clean ad-hoc signature
+          find "$GITHUB_WORKSPACE/build/ipa/Payload" -name ".DS_Store" -delete
+          rm -rf "$GITHUB_WORKSPACE/build/ipa/Payload/JHMusic.app/_CodeSignature"
+          codesign --force --deep --sign - --timestamp=none "$GITHUB_WORKSPACE/build/ipa/Payload/JHMusic.app"
+
+          # Print compiled Info.plist verification
+          plutil -p "$GITHUB_WORKSPACE/build/ipa/Payload/JHMusic.app/Info.plist"
+
           cd "$GITHUB_WORKSPACE/build/ipa"
-          zip -r -9 "$GITHUB_WORKSPACE/build/JHMusic.ipa" Payload
+          zip -r -y -9 "$GITHUB_WORKSPACE/build/JHMusic.ipa" Payload
 
           ls -lh "$GITHUB_WORKSPACE/build/JHMusic.ipa"
 

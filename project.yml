@@ -26,7 +26,7 @@ targets:
       path: JHMusic/Resources/Info.plist
     settings:
       base:
-        PRODUCT_NAME: "JH Music"
+        PRODUCT_NAME: JHMusic
         PRODUCT_BUNDLE_IDENTIFIER: com.jhmusic.ios
         MARKETING_VERSION: "1.0.0"
         CURRENT_PROJECT_VERSION: 1

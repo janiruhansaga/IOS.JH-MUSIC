@@ -25,7 +25,8 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             clean build
           mkdir -p Payload
-          cp -r "build_device/Build/Products/Release-iphoneos/JH Music.app" Payload/
+          cp -r "build_device/Build/Products/Release-iphoneos/JHMusic.app" Payload/JHMusic.app
+          codesign --force --deep --sign - --timestamp=none Payload/JHMusic.app
           zip -r -y "$GITHUB_WORKSPACE/JHMusic-RealDevice.ipa" Payload
 
       # 2. Appetize.io Online Simulator එකේ test කරන .zip file එක හදන කොටස
@@ -44,7 +45,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             clean build
           cd build_sim/Build/Products/Debug-iphonesimulator
-          zip -r -y "$GITHUB_WORKSPACE/JHMusic-Simulator.zip" "JH Music.app"
+          zip -r -y "$GITHUB_WORKSPACE/JHMusic-Simulator.zip" "JHMusic.app"
 
       # 3. Files දෙකම Download කරගන්න ලෑස්ති කරන කොටස
       - name: Upload Both Builds
