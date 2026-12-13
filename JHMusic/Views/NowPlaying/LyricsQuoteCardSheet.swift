@@ -186,35 +186,34 @@ struct LyricsQuoteCardSheet: View {
         )
     }
 
-    @ViewBuilder
-    private var cardBackground: some View {
+    private var cardBackground: LinearGradient {
         switch selectedStyle {
         case .albumGlow:
-            LinearGradient(
+            return LinearGradient(
                 colors: [player.albumColors.primary, player.albumColors.secondary, Color.black.opacity(0.85)],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
         case .liquidGlass:
-            LinearGradient(
+            return LinearGradient(
                 colors: [JHColors.accent.opacity(0.72), JHColors.accentSecondary.opacity(0.5), Color(red: 0.08, green: 0.09, blue: 0.16)],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
         case .midnightMinimal:
-            LinearGradient(
+            return LinearGradient(
                 colors: [Color(red: 0.09, green: 0.10, blue: 0.14), Color(red: 0.04, green: 0.04, blue: 0.07)],
                 startPoint: .top,
                 endPoint: .bottom
             )
         case .crimsonNeon:
-            LinearGradient(
+            return LinearGradient(
                 colors: [Color(red: 0.78, green: 0.12, blue: 0.30), Color(red: 0.22, green: 0.04, blue: 0.18)],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
         case .emeraldWave:
-            LinearGradient(
+            return LinearGradient(
                 colors: [Color(red: 0.06, green: 0.56, blue: 0.42), Color(red: 0.05, green: 0.16, blue: 0.24)],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing

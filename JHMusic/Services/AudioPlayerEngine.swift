@@ -399,25 +399,30 @@ final class AudioPlayerEngine {
         // Smooth organic spectrum motion when streaming via AVPlayer (before AVAudioEngine handoff)
         fallbackVisualizerTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                if !self.isPlaying {
-                    for i in 0..<16 {
-                        self.spectrumBands[i] = max(0.06, self.spectrumBands[i] * 0.82)
-                    }
-                    self.beatEnergy *= 0.82
-                    return
-                }
-                if !self.isUsingEQEngine {
-                    let t = Date().timeIntervalSinceReferenceDate
-                    let beat = Float(0.45 + 0.40 * abs(sin(t * 3.1)))
-                    self.beatEnergy = self.beatEnergy * 0.5 + beat * 0.5
-                    for i in 0..<16 {
-                        let wave = abs(sin(t * (2.6 + Double(i) * 0.35) + Double(i) * 0.7))
-                        let target = Float(0.14 + wave * 0.72) * (i < 5 ? 1.05 : 0.85)
-                        self.spectrumBands[i] = min(1.0, self.spectrumBands[i] * 0.55 + target * 0.45)
-                    }
-                }
+                self?.stepFallbackVisualizer()
             }
+        }
+    }
+
+    private func stepFallbackVisualizer() {
+        if !isPlaying {
+            for i in 0..<16 {
+                spectrumBands[i] = max(0.06, spectrumBands[i] * 0.82)
+            }
+            beatEnergy *= 0.82
+            return
+        }
+        guard !isUsingEQEngine else { return }
+        let t = Date().timeIntervalSinceReferenceDate
+        let beat = Float(0.45 + 0.40 * abs(sin(t * 3.1)))
+        beatEnergy = beatEnergy * 0.5 + beat * 0.5
+        for i in 0..<16 {
+            let idxD = Double(i)
+            let wave = abs(sin(t * (2.6 + idxD * 0.35) + idxD * 0.7))
+            let weight: Float = i < 5 ? 1.05 : 0.85
+            let target = Float(0.14 + wave * 0.72) * weight
+            let blended = spectrumBands[i] * 0.55 + target * 0.45
+            spectrumBands[i] = min(1.0, blended)
         }
     }
 
