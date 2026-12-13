@@ -155,6 +155,7 @@ struct MainTabView: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .jhSurface(cornerRadius: 24, style: appState.uiThemeStyle)
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 12)
         .padding(.bottom, 4)
     }

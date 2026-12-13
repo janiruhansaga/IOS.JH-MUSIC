@@ -28,32 +28,35 @@ struct ArtworkImageView: View {
     @State private var loadedImage: UIImage?
 
     var body: some View {
-        Group {
-            if let image = loadedImage {
-                Image(uiImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: contentMode)
-                    .transition(.opacity.animation(.easeIn(duration: 0.2)))
-            } else {
-                ZStack {
-                    LinearGradient(
-                        colors: [
-                            JHColors.accent.opacity(0.45),
-                            JHColors.standardElevated
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                    Image(systemName: "music.note")
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.55))
+        Color.clear
+            .overlay {
+                if let image = loadedImage {
+                    Image(uiImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: contentMode)
+                        .transition(.opacity.animation(.easeIn(duration: 0.2)))
+                } else {
+                    ZStack {
+                        LinearGradient(
+                            colors: [
+                                JHColors.accent.opacity(0.45),
+                                JHColors.standardElevated
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        Image(systemName: "music.note")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.55))
+                    }
                 }
             }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        .task(id: cacheKey) {
-            await loadImage()
-        }
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .task(id: cacheKey) {
+                await loadImage()
+            }
     }
 
     private var cacheKey: String {

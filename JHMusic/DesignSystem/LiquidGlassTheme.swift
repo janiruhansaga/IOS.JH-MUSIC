@@ -115,8 +115,8 @@ struct DynamicArtworkBackdrop: View {
                         trackId: trackId,
                         cornerRadius: 0
                     )
-                    .scaledToFill()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
                     .blur(radius: 75, opaque: false)
                     .saturation(1.45)
                     .opacity(intensity)

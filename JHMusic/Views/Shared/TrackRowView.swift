@@ -44,6 +44,8 @@ struct TrackRowView: View {
                             .symbolEffect(.variableColor.iterative, isActive: player.isPlaying)
                     }
                 }
+                .frame(width: 54, height: 54)
+                .clipped()
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(track.title)

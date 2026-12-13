@@ -126,9 +126,10 @@ struct HomeView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.white.opacity(0.65))
-                    Text("Search songs, Sinhala drops, artists, albums...")
+                    Text("Search songs, Sinhala drops, artists...")
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.58))
+                        .lineLimit(1)
                     Spacer()
                     Image(systemName: "waveform")
                         .font(.caption)
@@ -490,6 +491,8 @@ private struct TrackCardView: View {
                     }
                     .padding(8)
                 }
+                .frame(width: 152, height: 152)
+                .clipped()
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title)
