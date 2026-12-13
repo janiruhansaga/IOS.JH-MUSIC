@@ -142,20 +142,20 @@ struct NowPlayingView: View {
     // MARK: - Artwork Hero
 
     private func artworkHero(track: Track) -> some View {
-        Spacer(minLength: 4)
-            .overlay(
-                ArtworkImageView(
-                    url: track.highResArtworkURL ?? track.artworkURL,
-                    trackId: track.id,
-                    cornerRadius: 26
-                )
-                .aspectRatio(1, contentMode: .fit)
-                .frame(maxWidth: 320, maxHeight: 320)
-                .scaleEffect(player.isPlaying ? 1.0 : 0.93)
-                .shadow(color: .black.opacity(0.5), radius: 28, y: 16)
-                .animation(.spring(response: 0.45, dampingFraction: 0.75), value: player.isPlaying)
+        GeometryReader { geo in
+            let side = max(140, min(geo.size.width - 8, geo.size.height - 8, 320))
+            ArtworkImageView(
+                url: track.highResArtworkURL ?? track.artworkURL,
+                trackId: track.id,
+                cornerRadius: 24
             )
+            .frame(width: side, height: side)
+            .scaleEffect(player.isPlaying ? 1.0 : 0.93)
+            .shadow(color: .black.opacity(0.5), radius: 24, y: 14)
+            .animation(.spring(response: 0.45, dampingFraction: 0.75), value: player.isPlaying)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - Title, Artist & Favorite
@@ -269,7 +269,7 @@ struct NowPlayingView: View {
     // MARK: - Primary Transport Controls
 
     private var primaryPlaybackControls: some View {
-        HStack(spacing: 24) {
+        HStack(spacing: 0) {
             Button {
                 Haptics.selection()
                 player.shuffleEnabled.toggle()
@@ -277,20 +277,24 @@ struct NowPlayingView: View {
                 Image(systemName: "shuffle")
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(player.shuffleEnabled ? JHColors.accentSecondary : .white.opacity(0.65))
-                    .frame(width: 38, height: 38)
+                    .frame(width: 40, height: 40)
             }
             .accessibilityLabel(player.shuffleEnabled ? "Shuffle On" : "Shuffle Off")
+
+            Spacer(minLength: 8)
 
             Button {
                 Haptics.light()
                 player.previousTrack()
             } label: {
                 Image(systemName: "backward.fill")
-                    .font(.system(size: 28, weight: .bold))
+                    .font(.system(size: 27, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 48, height: 48)
             }
             .accessibilityLabel("Previous Track")
+
+            Spacer(minLength: 8)
 
             Button {
                 Haptics.medium()
@@ -299,7 +303,7 @@ struct NowPlayingView: View {
                 ZStack {
                     Circle()
                         .fill(.white)
-                        .frame(width: 72, height: 72)
+                        .frame(width: 68, height: 68)
                         .shadow(color: .white.opacity(0.25), radius: 14)
 
                     if player.isLoading {
@@ -307,7 +311,7 @@ struct NowPlayingView: View {
                             .tint(.black)
                     } else {
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 30, weight: .bold))
+                            .font(.system(size: 28, weight: .bold))
                             .foregroundStyle(.black)
                             .offset(x: player.isPlaying ? 0 : 2)
                             .contentTransition(.symbolEffect(.replace))
@@ -316,16 +320,20 @@ struct NowPlayingView: View {
             }
             .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
 
+            Spacer(minLength: 8)
+
             Button {
                 Haptics.light()
                 player.nextTrack(userInitiated: true)
             } label: {
                 Image(systemName: "forward.fill")
-                    .font(.system(size: 28, weight: .bold))
+                    .font(.system(size: 27, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 48, height: 48)
             }
             .accessibilityLabel("Next Track")
+
+            Spacer(minLength: 8)
 
             Button {
                 Haptics.selection()
@@ -334,10 +342,11 @@ struct NowPlayingView: View {
                 Image(systemName: player.repeatMode.systemImage)
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(player.repeatMode == .off ? .white.opacity(0.65) : JHColors.accentSecondary)
-                    .frame(width: 38, height: 38)
+                    .frame(width: 40, height: 40)
             }
             .accessibilityLabel(player.repeatMode.accessibilityLabel)
         }
+        .padding(.horizontal, 4)
     }
 
     // MARK: - Utility Bar (Lyrics, Equalizer, Add to Playlist, Share, Queue)

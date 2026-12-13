@@ -72,13 +72,15 @@ struct EqualizerView: View {
 
                         // 5-Band Frequency Faders
                         VStack(spacing: 16) {
-                            HStack(spacing: 14) {
+                            HStack(spacing: 8) {
                                 ForEach(0..<5, id: \.self) { index in
                                     let gain = player.equalizerSettings.bandGains[index]
                                     VStack(spacing: 10) {
                                         Text(String(format: "%+.0f dB", gain))
                                             .font(.caption2.monospacedDigit().weight(.semibold))
                                             .foregroundStyle(JHColors.accentSecondary)
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.8)
 
                                         VerticalEQSlider(
                                             value: Binding(
@@ -93,6 +95,8 @@ struct EqualizerView: View {
                                         Text(EqualizerSettings.bandLabels[index])
                                             .font(.caption2.weight(.semibold))
                                             .foregroundStyle(.white.opacity(0.8))
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.8)
                                     }
                                     .frame(maxWidth: .infinity)
                                 }
